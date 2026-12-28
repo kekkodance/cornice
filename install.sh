@@ -6,9 +6,9 @@
 #   sh install.sh [--enable mod[,mod...]] [--no-restart]
 #
 # Installs Cornice (Settings -> Cornice UI, notifications, cornice CLI, and all 5
-# modules). All modules start OFF by default unless passed to --enable; any
+# modules). New modules start OFF by default unless passed to --enable; any
 # previously installed standalone frame-rechargeables, frame-SLO, frame-fixDACsleep,
-# or frame-passtrue copies are cleanly uninstalled automatically.
+# or frame-passtrue copies are cleanly migrated and enabled automatically.
 set -eu
 
 DEFAULT_REPO=kekkodance/cornice
@@ -20,6 +20,7 @@ NO_RESTART=0
 ROOT_PHASE=0
 STAGE_DIR_ARG=""
 ENABLE_MODS=""
+MIGRATED_MODS=""
 
 append_enable_mod() {
     old_ifs="$IFS"
@@ -48,6 +49,14 @@ append_enable_mod() {
     done
     IFS="$old_ifs"
     set +f
+}
+
+append_migrated_mod() {
+    append_enable_mod "$1"
+    case " $MIGRATED_MODS " in
+        *" $1 "*) ;;
+        *) MIGRATED_MODS="${MIGRATED_MODS:+${MIGRATED_MODS} }${1}" ;;
+    esac
 }
 
 while [ "$#" -gt 0 ]; do
@@ -638,6 +647,16 @@ cat > "$STAGE/installed-root.json" <<EOF
 }
 EOF
 
+# Detect legacy standalone root mods before --root-phase removes them so they stay enabled in Cornice.
+if [ -d /var/lib/frame-slo ] || [ -f /etc/systemd/system/frame-slo.service ]; then
+    append_migrated_mod slo
+fi
+if [ -d /var/lib/frame-fixdacsleep ] || [ -d /var/lib/frame-typec-guard ] || \
+   [ -e /etc/systemd/system/dsp_service.service.d/10-frame-fixdacsleep.conf ] || \
+   [ -e /etc/systemd/system/dsp_service.service.d/10-typec-vbus-guard.conf ]; then
+    append_migrated_mod fixdacsleep
+fi
+
 # ==============================================================================
 # INSTALL CORNICE (ROOT HELPER + USER SPACE)
 # ==============================================================================
@@ -693,7 +712,11 @@ if [ -d "$LEGACY_RECH_DIR" ] || [ -d "$LEGACY_RECH_CFG" ] || \
    [ -e "$LEGACY_RECH_DROPIN" ] || [ -e "$LEGACY_RECH_DROPIN_OLD" ] || \
    [ -e "${SYSTEMD_USER_DIR}/frame-rechargeables-ui.service" ]; then
     log "Removing legacy standalone frame-rechargeables..."
-    # Preserve chemistry preference (module still starts OFF in Cornice)
+    if [ -d "$LEGACY_RECH_DIR" ] || [ -e "$LEGACY_RECH_DROPIN" ] || \
+       [ -e "$LEGACY_RECH_DROPIN_OLD" ] || [ -e "${SYSTEMD_USER_DIR}/frame-rechargeables-ui.service" ]; then
+        append_migrated_mod rechargeables
+    fi
+    # Preserve chemistry preference
     if [ -f "$LEGACY_RECH_CFG/chemistry" ] && [ ! -f "$USER_CONFIG/rechargeables/chemistry" ]; then
         atomic_install "$LEGACY_RECH_CFG/chemistry" "$USER_CONFIG/rechargeables/chemistry" 0600
     fi
@@ -719,6 +742,7 @@ LEGACY_PT_JSON="${HOME}/.local/share/vulkan/implicit_layer.d/VkLayer_frame_passt
 # The two installers use the same manifest name. Preserve Cornice's own layer.
 if [ -d "$LEGACY_PT_DIR" ] || grep -Fq '/frame-passtrue/' "$LEGACY_PT_JSON" 2>/dev/null; then
     log "Removing legacy standalone frame-passtrue..."
+    append_migrated_mod passtrue
     if grep -Fq '/frame-passtrue/' "$LEGACY_PT_JSON" 2>/dev/null &&
        grep -Fq "VK_LAYER_FRAME_passtrue" "$LEGACY_PT_JSON"; then
         rm -f -- "$LEGACY_PT_JSON"
@@ -733,6 +757,7 @@ LEGACY_KA_UNIT="${SYSTEMD_USER_DIR}/usb-dac-keepalive.service"
 if [ -f "$LEGACY_KA_UNIT" ] || [ -f "${HOME}/.local/bin/usb-dac-keepalive.sh" ] || \
    [ -d "${HOME}/.local/share/usb-dac-keepalive" ]; then
     log "Removing legacy standalone usb-dac-keepalive..."
+    append_migrated_mod cheapdac
     systemctl_user disable --now usb-dac-keepalive.service 2>/dev/null || true
     rm -f -- "$LEGACY_KA_UNIT" \
              "${SYSTEMD_USER_DIR}/default.target.wants/usb-dac-keepalive.service" \
@@ -793,6 +818,9 @@ if [ "$STEAMVR_NEEDS_RESTART" -eq 1 ] && [ "$NO_RESTART" -eq 0 ] && \
 fi
 
 ok "Installed Cornice ${VERSION}!"
+if [ -n "$MIGRATED_MODS" ]; then
+    log "Migrated from standalone installs: ${C_BOLD}${MIGRATED_MODS}${C_RESET}"
+fi
 if [ -n "$ENABLE_MODS" ]; then
     log "Enabled: ${C_BOLD}${ENABLE_MODS}${C_RESET}"
 else
