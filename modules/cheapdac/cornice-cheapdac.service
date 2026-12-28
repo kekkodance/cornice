@@ -1,0 +1,13 @@
+[Unit]
+Description=Cornice I Have a Cheap DAC ultrasonic USB audio keep-alive
+After=pipewire.service wireplumber.service
+Wants=wireplumber.service
+
+[Service]
+Type=simple
+ExecStart=%h/.local/share/cornice/modules/cheapdac/usb-dac-keepalive.sh
+Restart=on-failure
+RestartSec=3
+
+[Install]
+WantedBy=default.target

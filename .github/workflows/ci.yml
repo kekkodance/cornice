@@ -1,0 +1,117 @@
+name: CI
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  frame:
+    name: Steam Frame (aarch64)
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 30
+    env:
+      CARGO_TERM_COLOR: always
+      RUST_BACKTRACE: 1
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v7
+
+      - name: Install Linux apt dependencies
+        id: linux-apt
+        uses: ./.github/actions/setup-linux
+        background: true
+        with:
+          cache-save-if: ${{ github.ref == 'refs/heads/main' }}
+
+      - name: Install stable Rust
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+          targets: aarch64-unknown-linux-musl
+
+      - name: Set up mr boxington cache
+        uses: jdx/mr-boxington-action@v1
+        with:
+          cache-generation: v1
+          cache-key-suffix: frame-aarch64
+          incremental: 'false'
+          save-on-workflow-dispatch: 'true'
+
+      - name: Wait for Linux apt dependencies
+        wait: linux-apt
+
+      - parallel:
+          - name: Check script and JS syntax
+            shell: bash
+            run: |
+              sh -n install.sh
+              sh -n uninstall.sh
+              sh -n status.sh
+              bash -n modules/slo/frame-slo.sh
+              bash -n modules/slo/frame-slo-resume.sh
+              bash -n modules/cheapdac/usb-dac-keepalive.sh
+              node --check core/ui/inject.js
+              node --check core/ui/previews.js
+              sh -n core/ui/migration-preview.sh
+              node --test core/ui/settings.test.cjs
+              python3 tools/test_release.py
+
+          - name: Check Rust formatting
+            working-directory: core
+            run: cargo fmt --all -- --check
+
+          - name: Run Rechargeables and Fix DAC Sleep C tests
+            shell: bash
+            run: |
+              tmp_dir="$(mktemp -d)"
+              trap 'rm -rf "$tmp_dir"' EXIT
+              gcc -O1 -Wall -Wextra -Werror -o "$tmp_dir/test_driver" modules/rechargeables/driver/test_driver.c -lpthread -ldl -lm
+              "$tmp_dir/test_driver"
+              gcc -std=gnu11 -Os -Wall -Wextra -Werror -shared -fPIC -o "$tmp_dir/libtypec_unbind_guard.so" modules/fixdacsleep/guard/typec_unbind_guard.c -ldl -pthread
+
+          - name: Run PassTrue SPIR-V and pixel regression tests
+            run: make -C modules/passtrue/frame test-ci PYTHON=/usr/bin/python3
+
+          - name: Run Rust unit tests
+            working-directory: core
+            run: mbx test --locked
+
+      - name: Run Rust Clippy
+        working-directory: core
+        run: mbx clippy --locked --all-targets -- -D warnings
+
+      - name: Build aarch64 artifacts and verify GLIBC compatibility
+        shell: bash
+        run: |
+          make -j2 aarch64 bundles
+          file dist/cornice dist/libframe_rechargeables.so dist/libVkLayer_frame_passtrue.so dist/libtypec_unbind_guard.so
+          for so in dist/libframe_rechargeables.so dist/libVkLayer_frame_passtrue.so dist/libtypec_unbind_guard.so; do
+            SYMS="$(readelf -Ws "$so")"
+            if grep -qE '@GLIBC_2\.(3[5-9]|[4-9][0-9])|@GLIBC_[3-9]|@GLIBC_PRIVATE' <<<"$SYMS"; then
+              echo "::error::$so requires GLIBC > 2.34 or GLIBC_PRIVATE"
+              grep -E '@GLIBC_2\.(3[5-9]|[4-9][0-9])|@GLIBC_[3-9]|@GLIBC_PRIVATE' <<<"$SYMS"
+              exit 1
+            fi
+          done
+
+  passtrue-pc:
+    name: PassTrue PC Companion (windows-latest)
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v7
+
+      - name: Build and test Windows D3D11 proxy
+        shell: powershell
+        run: .\modules\passtrue\pc\build.ps1 -CI

@@ -1,0 +1,55 @@
+name: Install Linux build dependencies
+description: Installs ARM64 Linux build and test packages using a weekly cached apt archive.
+inputs:
+  cache-save-if:
+    description: Whether to save fresh apt caches. Empty saves the cache.
+    required: false
+    default: ''
+runs:
+  using: composite
+  steps:
+    - name: Compute apt cache week
+      id: apt-cache-week
+      shell: bash
+      run: echo "week=$(date -u +%Y-%W)" >> "$GITHUB_OUTPUT"
+
+    - name: Restore apt package cache
+      id: apt-cache
+      uses: actions/cache/restore@v6
+      with:
+        path: ${{ runner.temp }}/apt-archives
+        key: apt-${{ runner.os }}-${{ runner.arch }}-${{ steps.apt-cache-week.outputs.week }}-${{ hashFiles('.github/actions/setup-linux/action.yml') }}
+        restore-keys: |
+          apt-${{ runner.os }}-${{ runner.arch }}-${{ steps.apt-cache-week.outputs.week }}-
+          apt-${{ runner.os }}-${{ runner.arch }}-
+
+    - name: Install Linux build dependencies
+      shell: bash
+      env:
+        APT_ARCHIVES: ${{ runner.temp }}/apt-archives
+      run: |
+        set -euo pipefail
+        mkdir -p "$APT_ARCHIVES"
+        if compgen -G "$APT_ARCHIVES/*.deb" > /dev/null; then
+          sudo cp --update=none "$APT_ARCHIVES"/*.deb /var/cache/apt/archives/
+        fi
+        sudo apt-get update
+        packages=(
+          libvulkan-dev
+          spirv-tools
+          python3-numpy
+          ffmpeg
+          lld
+        )
+        sudo apt-get install -y --no-install-recommends \
+          -o APT::Keep-Downloaded-Packages=true \
+          -o Dpkg::Options::="--force-unsafe-io" \
+          "${packages[@]}"
+        cp --update=none /var/cache/apt/archives/*.deb "$APT_ARCHIVES"/ 2>/dev/null || true
+
+    - name: Save apt package cache
+      if: ${{ steps.apt-cache.outputs.cache-hit != 'true' && (inputs.cache-save-if == '' || inputs.cache-save-if == 'true') }}
+      uses: actions/cache/save@v6
+      with:
+        path: ${{ runner.temp }}/apt-archives
+        key: ${{ steps.apt-cache.outputs.cache-primary-key }}

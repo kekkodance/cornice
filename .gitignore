@@ -1,0 +1,11 @@
+dist/
+release/
+core/target/
+modules/passtrue/frame/dist/
+modules/passtrue/pc/dist/
+modules/passtrue/pc/obj/
+*.tmp
+*.bak
+.DS_Store
+__pycache__/
+*.pyc

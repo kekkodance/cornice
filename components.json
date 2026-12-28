@@ -1,0 +1,49 @@
+{
+  "schema": 1,
+  "cornice_version": "0.1.0",
+  "components": {
+    "core": {
+      "name": "Cornice Core",
+      "version": "0.1.0",
+      "artifact": "cornice",
+      "restart": "ui",
+      "scope": "core"
+    },
+    "rechargeables": {
+      "name": "Rechargeables",
+      "version": "0.2.2",
+      "artifact": "libframe_rechargeables.so",
+      "restart": "steamvr",
+      "scope": "user"
+    },
+    "passtrue": {
+      "name": "PassTrue",
+      "version": "0.1.2",
+      "artifact": "libVkLayer_frame_passtrue.so",
+      "restart": "steamvr",
+      "scope": "user",
+      "pc_companion_version": "0.1.2"
+    },
+    "slo": {
+      "name": "Single-Link Operation",
+      "version": "0.1.0",
+      "artifact": "cornice-slo.tar.gz",
+      "restart": "slo",
+      "scope": "root"
+    },
+    "fixdacsleep": {
+      "name": "Fix DAC Sleep",
+      "version": "0.1.0",
+      "artifact": "libtypec_unbind_guard.so",
+      "restart": "dsp_service",
+      "scope": "root"
+    },
+    "cheapdac": {
+      "name": "I Have a Cheap DAC",
+      "version": "0.1.0",
+      "artifact": "cornice-cheapdac.tar.gz",
+      "restart": "cheapdac",
+      "scope": "user"
+    }
+  }
+}

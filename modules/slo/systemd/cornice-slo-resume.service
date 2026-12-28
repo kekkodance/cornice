@@ -1,0 +1,16 @@
+[Unit]
+Description=Cornice Single-Link Operation post-suspend ath12k reload
+Documentation=file:///var/lib/cornice/modules/slo/frame-slo-resume.sh
+After=suspend.target
+ConditionPathExists=/var/lib/cornice/modules/slo/frame-slo-resume.sh
+
+[Service]
+Type=oneshot
+EnvironmentFile=-/etc/default/cornice-slo
+ExecStart=/usr/bin/bash /var/lib/cornice/modules/slo/frame-slo-resume.sh
+ExecStopPost=/usr/bin/bash /var/lib/cornice/modules/slo/frame-slo-resume.sh --recover
+TimeoutStartSec=55s
+TimeoutStopSec=40s
+
+[Install]
+WantedBy=suspend.target
