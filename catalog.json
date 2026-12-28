@@ -1,0 +1,80 @@
+{
+  "schema": 2,
+  "repo": "kekkodance/cornice",
+  "channel": "stable",
+  "components": {
+    "core": {
+      "name": "Cornice Core",
+      "version": "0.2.0",
+      "tag": "v0.2.0",
+      "artifact": "cornice",
+      "sha256": "1f4a1b2101745313ac2e1159216065ca08ef5755ecdf86e1020c702418d0bbc0",
+      "restart": "ui",
+      "scope": "core",
+      "summary": "Add Arcturus Tweaks module and improve update handling; Add outdated-mod restart scene to Developer menu previews"
+    },
+    "rechargeables": {
+      "name": "Rechargeables",
+      "version": "0.2.2",
+      "tag": "v0.2.0",
+      "artifact": "libframe_rechargeables.so",
+      "sha256": "10e04287114e45721527c6a21438841e7cc2f771e3bf11a0f60a8021be55cadf",
+      "restart": "steamvr",
+      "scope": "user",
+      "summary": "Consolidate module documentation into Cornice"
+    },
+    "passtrue": {
+      "name": "PassTrue",
+      "version": "0.1.2",
+      "tag": "v0.2.0",
+      "artifact": "libVkLayer_frame_passtrue.so",
+      "sha256": "c3dfa09e1750e85d27827cccffd50f83f0b6eab49c7d7c199d8f5d0a094e22a3",
+      "restart": "steamvr",
+      "scope": "user",
+      "summary": "Consolidate module documentation into Cornice",
+      "pc_companion_version": "0.1.2",
+      "pc_companion_artifact": "cornice-passtrue-pc.zip",
+      "pc_companion_sha256": "9403e263a0fa646a904c9b36d6048bc5b1e161c152748117283f8e4607034214"
+    },
+    "slo": {
+      "name": "Single-Link Operation",
+      "version": "0.1.1",
+      "tag": "v0.2.0",
+      "artifact": "cornice-slo.tar.gz",
+      "sha256": "7c2ef1e3035e916e35eb43a2d984e469a1599083865fc6d970a48df3dbfc2ba5",
+      "restart": "slo",
+      "scope": "root",
+      "summary": "Consolidate module documentation into Cornice"
+    },
+    "fixdacsleep": {
+      "name": "Fix DAC Sleep",
+      "version": "0.1.0",
+      "tag": "v0.2.0",
+      "artifact": "libtypec_unbind_guard.so",
+      "sha256": "f1572d003c23234cf4bc83f91849caa3f4b1c8a01d49cd5e419a32fc46e6bdca",
+      "restart": "dsp_service",
+      "scope": "root",
+      "summary": "Consolidate module documentation into Cornice"
+    },
+    "cheapdac": {
+      "name": "I Have a Cheap DAC",
+      "version": "0.1.0",
+      "tag": "v0.2.0",
+      "artifact": "cornice-cheapdac.tar.gz",
+      "sha256": "c7b39d0afab06f2a2a82d7f98471c0fb4fc0562a231fcdac9b3c9e147debfb75",
+      "restart": "cheapdac",
+      "scope": "user",
+      "summary": "Consolidate module documentation into Cornice"
+    },
+    "arcturus-tweaks": {
+      "name": "Arcturus Tweaks",
+      "version": "0.1.0",
+      "tag": "v0.2.0",
+      "artifact": "libcornice_arcturus_ui.so",
+      "sha256": "a084e290b0f59f58e582f8675a01eddcd71ed1a0843db97f16ec9bf2728dc3fc",
+      "restart": "arcturus",
+      "scope": "user",
+      "summary": "Consolidate module documentation into Cornice; Add Arcturus Tweaks module and improve update handling"
+    }
+  }
+}
