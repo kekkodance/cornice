@@ -2400,17 +2400,36 @@
 
     function restartRow(reboot) {
       const button = reboot ? "Restart Steam Frame" : "Restart SteamVR";
-      const pending = modules.filter(item => item.pending && item.mod.installed)
-        .map(item => item.title);
+      const pendingItems = modules.filter(item => item.pending && item.mod.installed);
+      const pending = pendingItems.map(item => item.title);
       const description = reboot ? "Apply the new Wi-Fi driver settings."
         : pending.length ? "Apply changes to " + new Intl.ListFormat("en").format(pending) + "."
         : "Apply pending mod changes.";
+      const outdated = (offer && offer.affectsEnabled !== false && Array.isArray(offer.components))
+        ? offer.components.filter(c => c.enabled && (
+            (reboot && c.id === "slo" && state.modules.slo.enabled) ||
+            pendingItems.some(item => item.id === c.id && item.mod.enabled)
+          ))
+        : [];
+      const baseBody = reboot ? "Save your work before restarting your headset."
+        : "Your display will briefly go blank while SteamVR restarts.";
+      let modalBody = baseBody;
+      if (outdated.length > 0) {
+        const names = new Intl.ListFormat("en").format(outdated.map(c => c.name));
+        const warnText = outdated.length === 1
+          ? names + " has an update available (v" + outdated[0].toVersion + "). Select Cancel and use Review & Update first, or restart anyway with the current version."
+          : names + " have updates available. Select Cancel and use Review & Update first, or restart anyway with the current versions.";
+        modalBody = el(ReactMod.Fragment, null,
+          el("div", null, baseBody),
+          el("div", { style: { marginTop: "8px", color: "#ffc82c" } }, warnText)
+        );
+      }
       return actionRow(reboot ? "reboot" : "restart", reboot ? "Device restart required" : "SteamVR restart required",
         description, button, ev => openSimpleConfirmModal({
           title: button + "?",
-          description: reboot ? "Save your work before restarting your headset."
-            : "Your display will briefly go blank while SteamVR restarts.",
-          okText: button, cancelText: "Later",
+          description: modalBody,
+          okText: outdated.length > 0 ? "Restart Anyway" : button,
+          cancelText: outdated.length > 0 ? "Cancel" : "Later",
           onOK: () => dispatch({ action: reboot ? "reboot_system" : "restart_steamvr" }),
         }, ev), reboot && !rootOk);
     }

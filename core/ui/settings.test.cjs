@@ -106,6 +106,40 @@ test("restart is explicit, confirmed and names the pending mods", () => {
   assert.equal(ui.actions[0].action, "restart_steamvr");
 });
 
+test("restarting warns when a newly enabled pending mod has an update available", () => {
+  const ui = settings();
+  ui.state.update = {
+    offer: {
+      tag: "passtrue-v0.1.3",
+      affectsEnabled: true,
+      components: [{ id: "passtrue", name: "PassTrue", fromVersion: "0.1.2", toVersion: "0.1.3", enabled: true }],
+    },
+  };
+  ui.sections()[0].children[1].onClick();
+  assert.equal(ui.dialogs.at(-1).okText, "Restart Anyway");
+  assert.match(JSON.stringify(ui.dialogs.at(-1).description), /PassTrue has an update available \(v0\.1\.3\)/);
+
+  // Turning off an outdated mod does not warn about updating it
+  ui.state.modules.passtrue.enabled = false;
+  ui.state.modules.passtrue.loadedInVrcompositor = true;
+  ui.sections()[0].children[1].onClick();
+  assert.equal(ui.dialogs.at(-1).okText, "Restart SteamVR");
+
+  // Device restart warns if enabled SLO has an update
+  ui.state.pendingReboot = true;
+  ui.state.update = {
+    offer: {
+      tag: "slo-v0.1.2",
+      affectsEnabled: true,
+      components: [{ id: "slo", name: "Single-Link Operation", fromVersion: "0.1.1", toVersion: "0.1.2", enabled: true }],
+    },
+  };
+  const rebootRow = ui.sections()[0].children.find(r => r.key === "reboot");
+  rebootRow.onClick();
+  assert.equal(ui.dialogs.at(-1).okText, "Restart Anyway");
+  assert.match(JSON.stringify(ui.dialogs.at(-1).description), /Single-Link Operation has an update available \(v0\.1\.2\)/);
+});
+
 test("version and update button share a row with accurate check feedback", () => {
   const ui = settings();
   const row = () => ui.sections()[0].children[0];
