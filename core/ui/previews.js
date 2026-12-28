@@ -86,6 +86,23 @@
       rech.loadedInVrserver = pt.loadedInVrcompositor = slo.active = fix.guardMapped = !on;
       state.pendingSlo = state.pendingFixDac = state.pendingSteamvrRestart = true;
     }
+    if (scene === "outdatedRestart") {
+      pt.enabled = slo.enabled = true;
+      pt.loadedInVrcompositor = slo.active = false;
+      state.pendingSlo = state.pendingSteamvrRestart = state.pendingReboot = true;
+      state.update.offer = {
+        previewPhase: "confirm",
+        tag: "batch:passtrue@0.1.3,slo@0.1.2",
+        affectsEnabled: true,
+        isPrerelease: false,
+        restarts: ["steamvr", "slo"],
+        passtruePcBumped: null,
+        components: [
+          { id: "passtrue", name: "PassTrue", tag: "passtrue-v0.1.3", fromVersion: "0.1.2", toVersion: "0.1.3", restart: "steamvr", enabled: true },
+          { id: "slo", name: "Single-Link Operation", tag: "slo-v0.1.2", fromVersion: "0.1.1", toVersion: "0.1.2", restart: "slo", enabled: true },
+        ],
+      };
+    }
     if (scene === "reboot") state.pendingReboot = true;
     if (scene === "checking") state.update.checking = true;
     if (scene === "checked") state.update.checked = true;
@@ -317,6 +334,7 @@
     const states = [
       ["active", "All active"], ["disabled", "All disabled"], ["uninstalled", "Not installed"],
       ["enable", "Pending enable"], ["disable", "Pending disable"], ["reboot", "Headset restart"],
+      ["outdatedRestart", "Restart with outdated mod"],
       ["helper", "Helper unavailable"], ["stopped", "Services stopped"], ["error", "Action failed"],
       ["idle", "Waiting for devices"], ["missing", "Windows fix missing"], ["dongle", "Dongle streaming"],
       ["checking", "Checking for updates"], ["failed", "Update check failed"], ["checked", "Up to date"],
