@@ -102,6 +102,53 @@
     };
   }
 
+  function offerDisplay(offer) {
+    const comps = offer && Array.isArray(offer.components) ? offer.components : [];
+    const enabledComps = comps.filter(function (c) {
+      return c.enabled;
+    });
+    const visible = enabledComps.length > 0 ? enabledComps : comps;
+    const pre = offer && offer.isPrerelease ? " (pre-release)" : "";
+    if (visible.length === 1) {
+      const c = visible[0];
+      const isCore = c.id === "core";
+      const displayName = isCore ? "Cornice" : c.name;
+      return {
+        visible,
+        moduleId: isCore ? "cornice" : c.id,
+        notifTitle: displayName + " Update",
+        summary: displayName + " v" + c.toVersion + " is available",
+        shortLabel: displayName + " v" + c.toVersion + " available",
+        modalTitle: "Update " + displayName + " (v" + c.toVersion + pre + ")?",
+        progressTitle: "Updating " + displayName,
+      };
+    }
+    if (visible.length > 1) {
+      const names = visible.map(function (c) {
+        return c.id === "core" ? "Cornice" : c.name;
+      });
+      return {
+        visible,
+        moduleId: "cornice",
+        notifTitle: "Cornice Updates",
+        summary: "Updates available (" + names.join(", ") + ")",
+        shortLabel: visible.length + " updates available",
+        modalTitle: "Install " + visible.length + " Cornice Updates" + pre + "?",
+        progressTitle: "Updating Cornice",
+      };
+    }
+    const tag = offer && offer.tag ? offer.tag : "Update";
+    return {
+      visible,
+      moduleId: "cornice",
+      notifTitle: "Cornice Update",
+      summary: tag + " is available",
+      shortLabel: "Update " + tag + " available",
+      modalTitle: "Update Cornice (" + tag + pre + ")?",
+      progressTitle: "Updating Cornice",
+    };
+  }
+
   if (window.__corniceInstalled) {
     if (window.__corniceScriptId === SCRIPT_ID) {
       return "ready";
@@ -1329,20 +1376,7 @@
   }
 
   function formatOfferSummary(offer) {
-    if (!offer || !Array.isArray(offer.components) || offer.components.length === 0) {
-      return (offer && offer.tag ? offer.tag : "An update") + " is available";
-    }
-    const enabledComps = offer.components.filter(function (c) {
-      return c.enabled;
-    });
-    const list = enabledComps.length > 0 ? enabledComps : offer.components;
-    if (list.length === 1) {
-      return list[0].name + " v" + list[0].toVersion + " is available";
-    }
-    const names = list.map(function (c) {
-      return c.name;
-    });
-    return offer.tag + " (" + names.join(", ") + ") is available";
+    return offerDisplay(offer).summary;
   }
 
   function removeCorniceNotifsFromTray(predicate, previews = false) {
@@ -1421,16 +1455,17 @@
 
     if (!ConfirmModalComp) return null;
 
+    const info = offerDisplay(offer);
     const phase = statusForTag ? statusForTag.phase : requested ? "verifying" : "confirm";
     if (phase === "verifying" || phase === "downloading" || phase === "installing") {
       return ReactMod.createElement(ConfirmModalComp, {
         closeModal: closeModal,
         bProgressDialog: true,
         bDisableBackgroundDismiss: true,
-        strTitle: "Updating Cornice",
+        strTitle: info.progressTitle,
         strDescription:
           (statusForTag && statusForTag.message) ||
-          "Verifying Ed25519 signature and applying " + offer.tag + "...",
+          "Verifying Ed25519 signature and applying update...",
       });
     }
 
@@ -1445,8 +1480,7 @@
       });
     }
 
-    const label = offer.isPrerelease ? offer.tag + " (pre-release)" : offer.tag;
-    const compRows = (offer.components || []).map(function (c) {
+    const compRows = info.visible.map(function (c) {
       return ReactMod.createElement(
         "div",
         { key: c.id, style: { marginTop: "4px" } },
@@ -1461,7 +1495,7 @@
     return ReactMod.createElement(ConfirmModalComp, {
       closeModal: closeModal,
       bCloseAfterOK: false,
-      strTitle: "Update Cornice (" + label + ")?",
+      strTitle: info.modalTitle,
       strDescription: ReactMod.createElement(
         ReactMod.Fragment,
         null,
@@ -1725,11 +1759,11 @@
   }
 
   function updateNotice(offer) {
-    const summary = formatOfferSummary(offer);
+    const info = offerDisplay(offer);
     return {
-      id: "update:" + offer.tag, kind: "update", moduleId: "cornice",
-      tag: offer.tag, offer, title: "Cornice Update",
-      shortBody: summary, body: summary + ". Select to review and install.",
+      id: "update:" + offer.tag, kind: "update", moduleId: info.moduleId,
+      tag: offer.tag, offer, title: info.notifTitle,
+      shortBody: info.summary, body: info.summary + ". Select to review and install.",
       replacePredicate: n => n.kind === "update",
       onActivate: ev => openUpdateModal(offer, ev),
     };
@@ -2350,8 +2384,9 @@
       const version = "Version v" + (state.corniceVersion || "0.1.0");
       const summary = count + " of " + modules.length + " mods enabled";
       const busy = updStatus && ["verifying", "downloading", "installing"].includes(updStatus.phase);
-      if (offer && !busy) {
-        return actionRow("updates", version, summary + " \u2022 Update " + offer.tag + " available",
+      const showOffer = offer && !busy && (offer.affectsEnabled !== false || !!offer.previewPhase);
+      if (showOffer) {
+        return actionRow("updates", version, summary + " \u2022 " + offerDisplay(offer).shortLabel,
           "Review & Update", ev => openUpdateModal(offer, ev));
       }
       let message = "";

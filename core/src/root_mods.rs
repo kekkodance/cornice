@@ -491,9 +491,16 @@ mod unix_daemon {
         Ok(())
     }
 
-    fn apply_root_update(tag: &str, requested: &[String]) -> Result<(Vec<String>, bool), String> {
-        if !is_valid_release_tag(tag) {
-            return Err("Invalid release tag.".into());
+    fn apply_root_update(
+        items: &[(String, String, Option<String>)],
+    ) -> Result<(Vec<String>, bool), String> {
+        if items.is_empty() {
+            return Ok((Vec::new(), false));
+        }
+        for (_, tag, _) in items {
+            if !is_valid_release_tag(tag) {
+                return Err(format!("Invalid release tag '{tag}'."));
+            }
         }
         let pubkey = Path::new(SYSTEM_PUBKEY_FILE);
         if !pubkey.is_file() {
@@ -502,19 +509,38 @@ mod unix_daemon {
         let repo = configured_repo(true);
         let tmp = create_secure_temp_dir(Path::new("/run/cornice"), "update")?;
         let result = (|| -> Result<(Vec<String>, bool), String> {
-            let (manifest, sums_text) = verify_release_manifest(&repo, tag, pubkey, &tmp)?;
             let mut installed_map = read_installed_map(Path::new(SYSTEM_INSTALLED_FILE));
             let mut updated = Vec::new();
             let mut core_updated = false;
 
+            let mut verified_tags: std::collections::BTreeMap<
+                String,
+                (crate::updater::ReleaseManifest, String),
+            > = std::collections::BTreeMap::new();
             let mut staged = Vec::new();
-            for comp_id in requested {
+            for (idx, (comp_id, tag, expected_sha)) in items.iter().enumerate() {
                 if !matches!(comp_id.as_str(), "core" | "slo" | "fixdacsleep") {
                     continue;
                 }
+                if !verified_tags.contains_key(tag) {
+                    let tag_dir = tmp.join(format!("tag-{idx}"));
+                    fs::create_dir_all(&tag_dir).map_err(|e| e.to_string())?;
+                    let verified = verify_release_manifest(&repo, tag, pubkey, &tag_dir)?;
+                    verified_tags.insert(tag.clone(), verified);
+                }
+                let (manifest, sums_text) = &verified_tags[tag];
                 let Some(comp) = manifest.components.iter().find(|c| c.id == *comp_id) else {
-                    continue;
+                    return Err(format!(
+                        "Release {tag} does not contain component {comp_id}."
+                    ));
                 };
+                if let Some(exp) = expected_sha {
+                    if !exp.is_empty() && !comp.sha256.eq_ignore_ascii_case(exp) {
+                        return Err(format!(
+                            "SHA-256 mismatch between catalog and release {tag} for {comp_id}."
+                        ));
+                    }
+                }
                 if let Some(local) = installed_map
                     .get(comp_id)
                     .and_then(|v| SemVer::parse(&v.version))
@@ -523,10 +549,12 @@ mod unix_daemon {
                         return Err(format!("Refusing to downgrade {comp_id}."));
                     }
                 }
+                let dl_dir = tmp.join(format!("dl-{idx}"));
+                fs::create_dir_all(&dl_dir).map_err(|e| e.to_string())?;
                 let artifact_path =
-                    download_and_verify_artifact(&repo, tag, &comp.artifact, &sums_text, &tmp)?;
+                    download_and_verify_artifact(&repo, tag, &comp.artifact, sums_text, &dl_dir)?;
 
-                staged.push((comp_id, comp, artifact_path));
+                staged.push((comp_id.clone(), comp.clone(), artifact_path));
             }
             for (comp_id, comp, artifact_path) in staged {
                 match comp_id.as_str() {
@@ -625,6 +653,7 @@ mod unix_daemon {
                     crate::state::InstalledEntry {
                         version: comp.version.clone(),
                         sha256: comp.sha256.clone(),
+                        pc_companion_version: None,
                     },
                 );
                 updated.push(comp.id.clone());
@@ -768,26 +797,45 @@ mod unix_daemon {
                 }
             }
             "apply_root_update" => {
-                let Some(tag) = req.get("tag").and_then(Json::as_str) else {
-                    return (
-                        obj(vec![
-                            ("ok", Json::Bool(false)),
-                            ("error", jstr("missing tag")),
-                        ]),
-                        false,
-                    );
-                };
-                let comps: Vec<String> = req
-                    .get("components")
-                    .and_then(Json::as_arr)
-                    .map(|arr| {
-                        arr.iter()
-                            .filter_map(Json::as_str)
-                            .map(str::to_owned)
-                            .collect()
-                    })
-                    .unwrap_or_default();
-                match apply_root_update(tag, &comps) {
+                let items: Vec<(String, String, Option<String>)> =
+                    if let Some(arr) = req.get("items").and_then(Json::as_arr) {
+                        let mut parsed = Vec::with_capacity(arr.len());
+                        for entry in arr {
+                            let Some(id) = entry.get("id").and_then(Json::as_str) else {
+                                continue;
+                            };
+                            let Some(tag) = entry.get("tag").and_then(Json::as_str) else {
+                                continue;
+                            };
+                            let sha = entry
+                                .get("sha256")
+                                .and_then(Json::as_str)
+                                .filter(|s| !s.is_empty())
+                                .map(str::to_owned);
+                            parsed.push((id.to_string(), tag.to_string(), sha));
+                        }
+                        parsed
+                    } else {
+                        let Some(tag) = req.get("tag").and_then(Json::as_str) else {
+                            return (
+                                obj(vec![
+                                    ("ok", Json::Bool(false)),
+                                    ("error", jstr("missing tag or items")),
+                                ]),
+                                false,
+                            );
+                        };
+                        req.get("components")
+                            .and_then(Json::as_arr)
+                            .map(|arr| {
+                                arr.iter()
+                                    .filter_map(Json::as_str)
+                                    .map(|id| (id.to_string(), tag.to_string(), None))
+                                    .collect()
+                            })
+                            .unwrap_or_default()
+                    };
+                match apply_root_update(&items) {
                     Ok((updated, core_updated)) => (
                         obj(vec![
                             ("ok", Json::Bool(true)),

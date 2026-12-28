@@ -540,13 +540,6 @@ else
     command -v sha256sum >/dev/null 2>&1 || die "sha256sum is required."
     command -v ssh-keygen >/dev/null 2>&1 || die "ssh-keygen is required to verify release signatures."
 
-    if [ "$VERSION" = "latest" ]; then
-        VERSION="$(resolve_latest_version)"
-        [ -n "$VERSION" ] || die "Could not resolve latest release tag for $REPO."
-    fi
-    RELEASE_BASE="https://github.com/${REPO}/releases/download/${VERSION}"
-    log "Downloading Cornice ${VERSION} from ${REPO}..."
-
     # Load trusted Ed25519 signing key
     KEY_SRC="${CORNICE_RELEASE_KEY:-}"
     if [ -z "$KEY_SRC" ] && [ -f /var/lib/cornice/release-signing.pub ]; then
@@ -563,28 +556,131 @@ else
         NF && ++lines == 1 && $1 == "ssh-ed25519" && $2 ~ /^[A-Za-z0-9+\/=]+$/ { pub = $1 " " $2 }
         END { if (lines != 1 || pub == "") exit 1; print pub }
     ' "$KEY_SRC" > "$STAGE/release-signing.pub" || die "Invalid Ed25519 public key."
-
-    download_file "${RELEASE_BASE}/SHA256SUMS.txt" "$TMP_DIR/SHA256SUMS.txt"
-    download_file "${RELEASE_BASE}/SHA256SUMS.txt.sig" "$TMP_DIR/SHA256SUMS.txt.sig"
-    [ "$(head -n 1 "$TMP_DIR/SHA256SUMS.txt")" = "# cornice $REPO $VERSION" ] || \
-        die "Release manifest identifies a different repository or version."
     printf 'cornice %s\n' "$(cat "$STAGE/release-signing.pub")" > "$TMP_DIR/allowed_signers"
-    ssh-keygen -Y verify -f "$TMP_DIR/allowed_signers" -I cornice -n cornice-release \
-        -s "$TMP_DIR/SHA256SUMS.txt.sig" < "$TMP_DIR/SHA256SUMS.txt" >/dev/null || \
-        die "Ed25519 release signature verification failed."
-    ok "Verified Ed25519 release signature for ${VERSION}."
 
-    ASSETS="manifest.json cornice libframe_rechargeables.so libVkLayer_frame_passtrue.so libtypec_unbind_guard.so cornice-slo.tar.gz cornice-cheapdac.tar.gz install.sh uninstall.sh status.sh"
+    read_top_json_field() {
+        awk -v key="\"$2\"" '
+            $0 ~ "^  " key "[[:space:]]*:" {
+                sub(/^[^:]*:[[:space:]]*/, "")
+                sub(/,[[:space:]]*$/, "")
+                gsub(/^"|"$/, "")
+                print; exit
+            }
+        ' "$1"
+    }
 
-    : > "$TMP_DIR/verify.sha256"
-    for asset in $ASSETS; do
-        download_file "${RELEASE_BASE}/${asset}" "$TMP_DIR/${asset}"
-        awk -v asset="$asset" 'length($1)==64 && $1 ~ /^[0-9a-fA-F]+$/ && NF==2 && ($2==asset || $2=="*" asset) {
-            print $1 "  " asset; n++
-        } END { exit n != 1 }' "$TMP_DIR/SHA256SUMS.txt" >> "$TMP_DIR/verify.sha256" || \
-            die "Missing checksum for ${asset} in SHA256SUMS.txt."
-    done
-    (cd "$TMP_DIR" && sha256sum -c verify.sha256 >/dev/null) || die "SHA-256 verification failed."
+    read_comp_json_field() {
+        awk -v id="\"$2\"" -v key="\"$3\"" '
+            $0 ~ "^[[:space:]]*" id "[[:space:]]*:[[:space:]]*[{]" { in_blk=1; next }
+            in_blk && /^[[:space:]]*}/ { exit }
+            in_blk && $0 ~ "^[[:space:]]*" key "[[:space:]]*:" {
+                sub(/^[^:]*:[[:space:]]*/, "")
+                sub(/,[[:space:]]*$/, "")
+                gsub(/^"|"$/, "")
+                print; exit
+            }
+        ' "$1"
+    }
+
+    verify_tag_sums() {
+        t_tag="$1"
+        t_dir="$TMP_DIR/tags/$t_tag"
+        if [ -f "$t_dir/verified" ]; then
+            return 0
+        fi
+        case "$t_tag" in
+            ""|*..*|*[!A-Za-z0-9._-]*) die "Invalid release tag in catalog: '$t_tag'." ;;
+        esac
+        mkdir -p "$t_dir"
+        t_base="https://github.com/${REPO}/releases/download/${t_tag}"
+        download_file "${t_base}/SHA256SUMS.txt" "$t_dir/SHA256SUMS.txt"
+        download_file "${t_base}/SHA256SUMS.txt.sig" "$t_dir/SHA256SUMS.txt.sig"
+        [ "$(head -n 1 "$t_dir/SHA256SUMS.txt")" = "# cornice $REPO $t_tag" ] || \
+            die "Release manifest for ${t_tag} identifies a different repository or version."
+        ssh-keygen -Y verify -f "$TMP_DIR/allowed_signers" -I cornice -n cornice-release \
+            -s "$t_dir/SHA256SUMS.txt.sig" < "$t_dir/SHA256SUMS.txt" >/dev/null || \
+            die "Ed25519 release signature verification failed for ${t_tag}."
+        : > "$t_dir/verified"
+    }
+
+    download_verified_asset() {
+        a_tag="$1"; a_asset="$2"; a_expected="${3:-}"
+        a_sums="$TMP_DIR/tags/${a_tag}/SHA256SUMS.txt"
+        a_hash="$(awk -v asset="$a_asset" 'length($1)==64 && $1 ~ /^[0-9a-fA-F]+$/ && NF==2 && ($2==asset || $2=="*" asset) {
+            print tolower($1); n++
+        } END { exit n != 1 }' "$a_sums")" || die "Missing checksum for ${a_asset} in ${a_tag}/SHA256SUMS.txt."
+        if [ -n "$a_expected" ]; then
+            a_exp_lc="$(printf '%s' "$a_expected" | tr '[:upper:]' '[:lower:]')"
+            [ "$a_hash" = "$a_exp_lc" ] || die "Catalog SHA-256 mismatch for ${a_asset} (${a_tag})."
+        fi
+        download_file "https://github.com/${REPO}/releases/download/${a_tag}/${a_asset}" "$TMP_DIR/${a_asset}"
+        printf '%s  %s\n' "$a_hash" "$a_asset" > "$TMP_DIR/check-one.sha256"
+        (cd "$TMP_DIR" && sha256sum -c check-one.sha256 >/dev/null) || \
+            die "SHA-256 verification failed for ${a_asset}."
+    }
+
+    USE_CATALOG=0
+    if [ "$VERSION" = "latest" ]; then
+        CHANNEL="${CORNICE_CHANNEL:-stable}"
+        case "$CHANNEL" in
+            stable) CATALOG_FILE="catalog.json" ;;
+            prerelease) CATALOG_FILE="catalog-prerelease.json" ;;
+            *) die "Invalid CORNICE_CHANNEL: '$CHANNEL' (expected stable or prerelease)." ;;
+        esac
+        CATALOG_BASE="https://raw.githubusercontent.com/${REPO}/main"
+        cat_code="$(curl -sSL --proto '=https' --tlsv1.2 --connect-timeout 15 --max-time 60 \
+            -w '%{http_code}' "${CATALOG_BASE}/${CATALOG_FILE}" -o "$TMP_DIR/catalog.json")" || \
+            die "Failed to fetch ${CATALOG_FILE} from ${REPO}."
+        if [ "$cat_code" = "200" ]; then
+            USE_CATALOG=1
+            download_file "${CATALOG_BASE}/${CATALOG_FILE}.sig" "$TMP_DIR/catalog.json.sig"
+            ssh-keygen -Y verify -f "$TMP_DIR/allowed_signers" -I cornice -n cornice-catalog \
+                -s "$TMP_DIR/catalog.json.sig" < "$TMP_DIR/catalog.json" >/dev/null || \
+                die "Ed25519 catalog signature verification failed."
+            [ "$(read_top_json_field "$TMP_DIR/catalog.json" schema)" = "2" ] || \
+                die "Unsupported catalog schema version."
+            cat_repo="$(read_top_json_field "$TMP_DIR/catalog.json" repo | tr '[:upper:]' '[:lower:]')"
+            [ "$cat_repo" = "$REPO" ] || die "Signed catalog identifies a different repository."
+            [ "$(read_top_json_field "$TMP_DIR/catalog.json" channel)" = "$CHANNEL" ] || \
+                die "Signed catalog identifies a different release channel."
+            ok "Verified Ed25519 signed component catalog (${CHANNEL})."
+
+            CORE_TAG="$(read_comp_json_field "$TMP_DIR/catalog.json" core tag)"
+            [ -n "$CORE_TAG" ] || die "Signed catalog missing core tag."
+            VERSION="$CORE_TAG"
+            log "Downloading Cornice (${CORE_TAG}) and latest signed modules from ${REPO}..."
+
+            for cid in core rechargeables passtrue slo fixdacsleep cheapdac; do
+                c_tag="$(read_comp_json_field "$TMP_DIR/catalog.json" "$cid" tag)"
+                c_art="$(read_comp_json_field "$TMP_DIR/catalog.json" "$cid" artifact)"
+                c_sha="$(read_comp_json_field "$TMP_DIR/catalog.json" "$cid" sha256)"
+                [ -n "$c_tag" ] && [ -n "$c_art" ] && [ -n "$c_sha" ] || \
+                    die "Signed catalog incomplete for component '${cid}'."
+                verify_tag_sums "$c_tag"
+                download_verified_asset "$c_tag" "$c_art" "$c_sha"
+            done
+            for script_asset in install.sh uninstall.sh status.sh; do
+                download_verified_asset "$CORE_TAG" "$script_asset"
+            done
+            cp -- "$TMP_DIR/catalog.json" "$STAGE/manifest.json"
+        elif [ "$cat_code" != "404" ]; then
+            die "Failed to fetch ${CATALOG_FILE} from ${REPO} (HTTP ${cat_code})."
+        fi
+    fi
+
+    if [ "$USE_CATALOG" = 0 ]; then
+        if [ "$VERSION" = "latest" ]; then
+            VERSION="$(resolve_latest_version)"
+            [ -n "$VERSION" ] || die "Could not resolve latest release tag for $REPO."
+        fi
+        log "Downloading Cornice ${VERSION} from ${REPO}..."
+        verify_tag_sums "$VERSION"
+        ok "Verified Ed25519 release signature for ${VERSION}."
+        for asset in manifest.json cornice libframe_rechargeables.so libVkLayer_frame_passtrue.so libtypec_unbind_guard.so cornice-slo.tar.gz cornice-cheapdac.tar.gz install.sh uninstall.sh status.sh; do
+            download_verified_asset "$VERSION" "$asset"
+        done
+        cp -- "$TMP_DIR/manifest.json" "$STAGE/manifest.json"
+    fi
 
     cp -- "$TMP_DIR/cornice" "$STAGE/cornice"
     cp -- "$TMP_DIR/libframe_rechargeables.so" "$STAGE/libframe_rechargeables.so"
@@ -594,7 +690,6 @@ else
     cp -- "$TMP_DIR/status.sh" "$STAGE/status.sh"
     tar -xzf "$TMP_DIR/cornice-cheapdac.tar.gz" -C "$STAGE/cheapdac"
     tar -xzf "$TMP_DIR/cornice-slo.tar.gz" -C "$STAGE/slo"
-    cp -- "$TMP_DIR/manifest.json" "$STAGE/manifest.json"
 fi
 
 # Generate installed component ledgers (root & user) with exact versions & SHA-256s
@@ -605,25 +700,28 @@ sha_of() {
 }
 CORNICE_VER="0.1.0"
 if [ -f "$STAGE/manifest.json" ]; then
-    # Extract versions from manifest.json when available
-    read_manifest_ver() {
-        awk -v id="\"$1\"" '
-            $0 ~ "^[[:space:]]*" id "[[:space:]]*:[[:space:]]*[{]" { in_blk=1 }
-            in_blk && /"version"[[:space:]]*:/ {
-                gsub(/.*"version"[[:space:]]*:[[:space:]]*"/, "")
-                gsub(/".*/, "")
+    # Extract component fields from manifest.json / catalog.json / components.json
+    read_manifest_field() {
+        awk -v id="\"$1\"" -v key="\"$2\"" '
+            $0 ~ "^[[:space:]]*" id "[[:space:]]*:[[:space:]]*[{]" { in_blk=1; next }
+            in_blk && /^[[:space:]]*}/ { exit }
+            in_blk && $0 ~ "^[[:space:]]*" key "[[:space:]]*:" {
+                sub(/^[^:]*:[[:space:]]*/, "")
+                sub(/,[[:space:]]*$/, "")
+                gsub(/^"|"$/, "")
                 print; exit
             }
         ' "$STAGE/manifest.json"
     }
-    V_CORE="$(read_manifest_ver core)"; V_CORE="${V_CORE:-$CORNICE_VER}"
-    V_RECH="$(read_manifest_ver rechargeables)"; V_RECH="${V_RECH:-0.2.2}"
-    V_PT="$(read_manifest_ver passtrue)"; V_PT="${V_PT:-0.1.2}"
-    V_SLO="$(read_manifest_ver slo)"; V_SLO="${V_SLO:-0.1.0}"
-    V_FIXDAC="$(read_manifest_ver fixdacsleep)"; V_FIXDAC="${V_FIXDAC:-0.1.0}"
-    V_CHEAP="$(read_manifest_ver cheapdac)"; V_CHEAP="${V_CHEAP:-0.1.0}"
+    V_CORE="$(read_manifest_field core version)"; V_CORE="${V_CORE:-$CORNICE_VER}"
+    V_RECH="$(read_manifest_field rechargeables version)"; V_RECH="${V_RECH:-0.2.2}"
+    V_PT="$(read_manifest_field passtrue version)"; V_PT="${V_PT:-0.1.2}"
+    V_PT_PC="$(read_manifest_field passtrue pc_companion_version)"; V_PT_PC="${V_PT_PC:-$V_PT}"
+    V_SLO="$(read_manifest_field slo version)"; V_SLO="${V_SLO:-0.1.0}"
+    V_FIXDAC="$(read_manifest_field fixdacsleep version)"; V_FIXDAC="${V_FIXDAC:-0.1.0}"
+    V_CHEAP="$(read_manifest_field cheapdac version)"; V_CHEAP="${V_CHEAP:-0.1.0}"
 else
-    V_CORE="0.1.0"; V_RECH="0.2.2"; V_PT="0.1.2"; V_SLO="0.1.0"; V_FIXDAC="0.1.0"; V_CHEAP="0.1.0"
+    V_CORE="0.1.0"; V_RECH="0.2.2"; V_PT="0.1.2"; V_PT_PC="0.1.2"; V_SLO="0.1.0"; V_FIXDAC="0.1.0"; V_CHEAP="0.1.0"
 fi
 
 cat > "$STAGE/installed-user.json" <<EOF
@@ -631,7 +729,7 @@ cat > "$STAGE/installed-user.json" <<EOF
   "schema": 1,
   "components": {
     "rechargeables": {"version": "${V_RECH}", "sha256": "$(sha_of "$STAGE/libframe_rechargeables.so")"},
-    "passtrue": {"version": "${V_PT}", "sha256": "$(sha_of "$STAGE/libVkLayer_frame_passtrue.so")"},
+    "passtrue": {"version": "${V_PT}", "sha256": "$(sha_of "$STAGE/libVkLayer_frame_passtrue.so")", "pc_companion_version": "${V_PT_PC}"},
     "cheapdac": {"version": "${V_CHEAP}", "sha256": "$(sha_of "$TMP_DIR/cornice-cheapdac.tar.gz")"}
   }
 }

@@ -17,10 +17,15 @@
     const components = ids.map(id => {
       const [name, fromVersion, restart] = PREVIEW_COMPONENTS[id];
       const toVersion = fromVersion.replace(/\d+$/, n => String(Number(n) + 1));
-      return { id, name, fromVersion, toVersion, restart, enabled: target !== "disabled" };
+      const tag = id === "core" ? "v" + toVersion : id + "-v" + toVersion;
+      return { id, name, tag, fromVersion, toVersion, restart, enabled: target !== "disabled" };
     });
+    const tag = target === "beta" ? "v0.1.1-beta.1"
+      : components.length === 1 ? components[0].tag
+      : "batch:" + components.map(c => c.id + "@" + c.toVersion).join(",");
     return {
-      previewPhase, components, tag: target === "beta" ? "v0.1.1-beta.1" : "v0.1.1",
+      previewPhase, components, tag,
+      affectsEnabled: target !== "disabled",
       isPrerelease: target === "beta",
       restarts: [...new Set(components.filter(c => c.enabled).map(c => c.restart))],
       passtruePcBumped: target === "pc" || target === "all" ? "0.1.3" : null,

@@ -2,7 +2,7 @@
 //! and health-check-guarded SteamVR restart.
 
 use crate::state::{
-    bundled_passtrue_pc_version, merged_installed_versions, systemd_user_dir, user_config_dir,
+    installed_passtrue_pc_version, merged_installed_versions, systemd_user_dir, user_config_dir,
     user_share_dir, write_atomic_bytes, write_atomic_file, CheapDacStatus, PasstrueStatus,
     RechargeablesStatus,
 };
@@ -465,7 +465,7 @@ pub fn read_passtrue_status() -> PasstrueStatus {
         dismissed_pc_hosts: read_passtrue_dismissed_hosts(),
         last_note,
         version,
-        pc_companion_version: bundled_passtrue_pc_version(),
+        pc_companion_version: installed_passtrue_pc_version(),
     }
 }
 

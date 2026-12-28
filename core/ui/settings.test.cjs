@@ -125,6 +125,25 @@ test("version and update button share a row with accurate check feedback", () =>
   assert.doesNotMatch(row().description, /exit status| \? /);
   ui.state.update = { offer: { tag: "v2" } };
   assert.equal(row().children[0], "Review & Update");
+  ui.state.update = {
+    offer: {
+      tag: "slo-v0.1.2",
+      affectsEnabled: true,
+      components: [{ id: "slo", name: "Single-Link Operation", fromVersion: "0.1.1", toVersion: "0.1.2", enabled: true }],
+    },
+  };
+  assert.equal(row().children[0], "Review & Update");
+  assert.match(row().description, /Single-Link Operation v0\.1\.2 available/);
+  ui.state.update = {
+    checked: true,
+    offer: {
+      tag: "slo-v0.1.2",
+      affectsEnabled: false,
+      components: [{ id: "slo", name: "Single-Link Operation", fromVersion: "0.1.1", toVersion: "0.1.2", enabled: false }],
+    },
+  };
+  assert.equal(row().children[0], "Check for Updates");
+  assert.match(row().description, /Up to date/);
 });
 
 test("unavailable services disable only the affected switches", () => {

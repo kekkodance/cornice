@@ -379,6 +379,7 @@ impl SloConfig {
 pub struct InstalledEntry {
     pub version: String,
     pub sha256: String,
+    pub pc_companion_version: Option<String>,
 }
 
 pub type InstalledMap = BTreeMap<String, InstalledEntry>;
@@ -405,12 +406,18 @@ pub fn read_installed_map(path: &Path) -> InstalledMap {
             .and_then(Json::as_str)
             .unwrap_or_default()
             .to_string();
+        let pc_companion_version = entry
+            .get("pc_companion_version")
+            .and_then(Json::as_str)
+            .filter(|s| !s.is_empty())
+            .map(str::to_owned);
         if !ver.is_empty() {
             map.insert(
                 id.clone(),
                 InstalledEntry {
                     version: ver,
                     sha256: sha,
+                    pc_companion_version,
                 },
             );
         }
@@ -421,13 +428,14 @@ pub fn read_installed_map(path: &Path) -> InstalledMap {
 pub fn write_installed_map(path: &Path, map: &InstalledMap) -> io::Result<()> {
     let mut entries = Vec::with_capacity(map.len());
     for (id, entry) in map {
-        entries.push((
-            id.clone(),
-            obj(vec![
-                ("version", jstr(&entry.version)),
-                ("sha256", jstr(&entry.sha256)),
-            ]),
-        ));
+        let mut fields = vec![
+            ("version", jstr(&entry.version)),
+            ("sha256", jstr(&entry.sha256)),
+        ];
+        if let Some(pc_ver) = &entry.pc_companion_version {
+            fields.push(("pc_companion_version", jstr(pc_ver)));
+        }
+        entries.push((id.clone(), obj(fields)));
     }
     let root = obj(vec![
         ("schema", Json::Uint(1)),
@@ -443,11 +451,17 @@ pub fn default_bundled_versions() -> InstalledMap {
         if let Some(comps) = parsed.get("components").and_then(Json::as_obj) {
             for (id, entry) in comps {
                 if let Some(ver) = entry.get("version").and_then(Json::as_str) {
+                    let pc_companion_version = entry
+                        .get("pc_companion_version")
+                        .and_then(Json::as_str)
+                        .filter(|s| !s.is_empty())
+                        .map(str::to_owned);
                     map.insert(
                         id.clone(),
                         InstalledEntry {
                             version: ver.to_string(),
                             sha256: String::new(),
+                            pc_companion_version,
                         },
                     );
                 }
@@ -483,6 +497,13 @@ pub fn bundled_passtrue_pc_version() -> String {
                 .map(str::to_owned)
         })
         .unwrap_or_else(|| "0.1.2".to_string())
+}
+
+pub fn installed_passtrue_pc_version() -> String {
+    merged_installed_versions()
+        .get("passtrue")
+        .and_then(|e| e.pc_companion_version.clone())
+        .unwrap_or_else(bundled_passtrue_pc_version)
 }
 
 /* ---- Status snapshot structs ---- */

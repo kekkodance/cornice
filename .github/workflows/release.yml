@@ -3,15 +3,23 @@ name: Release
 on:
   workflow_dispatch:
     inputs:
+      component:
+        description: 'Component to release independently, or all for a full bundle release'
+        required: true
+        type: choice
+        default: core
+        options:
+          - core
+          - rechargeables
+          - passtrue
+          - slo
+          - fixdacsleep
+          - cheapdac
+          - all
       version:
-        description: 'Semantic version, for example 0.1.0 or 0.1.0-rc.1'
+        description: 'Semantic version, for example 0.2.0, 0.1.2, or 0.2.0-rc.1'
         required: true
         type: string
-      bump_core:
-        description: 'Force bumping and rebuilding Cornice Core even when core/ did not change'
-        required: false
-        type: boolean
-        default: false
 
 permissions:
   contents: read
@@ -25,10 +33,15 @@ jobs:
     name: Validate release
     runs-on: ubuntu-latest
     outputs:
-      version: ${{ steps.version.outputs.version }}
-      tag: ${{ steps.version.outputs.tag }}
-      prev_tag: ${{ steps.core_check.outputs.prev_tag }}
-      bump_core: ${{ steps.core_check.outputs.bump_core }}
+      component: ${{ steps.plan.outputs.component }}
+      version: ${{ steps.plan.outputs.version }}
+      tag: ${{ steps.plan.outputs.tag }}
+      title: ${{ steps.plan.outputs.title }}
+      prev_tag: ${{ steps.plan.outputs.prev_tag }}
+      is_prerelease: ${{ steps.plan.outputs.is_prerelease }}
+      make_latest: ${{ steps.plan.outputs.make_latest }}
+      need_rust: ${{ steps.plan.outputs.need_rust }}
+      need_pc: ${{ steps.plan.outputs.need_pc }}
     steps:
       - name: Check out repository
         uses: actions/checkout@v7
@@ -45,70 +58,96 @@ jobs:
             exit 1
           fi
 
-      - name: Validate branch, version, and tag
-        id: version
-        shell: pwsh
-        env:
-          RELEASE_VERSION: ${{ inputs.version }}
-        run: |
-          if ($env:GITHUB_REF -ne 'refs/heads/main') {
-            throw "Releases must be dispatched from main, not '$env:GITHUB_REF'."
-          }
-          $version = $env:RELEASE_VERSION.Trim()
-          if ($version.StartsWith('v')) {
-            $version = $version.Substring(1)
-          }
-          if ($version -notmatch '^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(-[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?$') {
-            throw "Invalid semantic version '$version'."
-          }
-          $tag = "v$version"
-          $remoteTag = git ls-remote origin "refs/tags/$tag"
-          if ($LASTEXITCODE -ne 0) {
-            throw "Could not check whether tag '$tag' exists (exit $LASTEXITCODE)."
-          }
-          if ($remoteTag) {
-            throw "Tag '$tag' already exists."
-          }
-          "version=$version" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
-          "tag=$tag" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
-
-      - name: Detect whether Cornice Core changed
-        id: core_check
+      - name: Validate branch, component, version, and tag
+        id: plan
         shell: bash
         env:
-          RELEASE_TAG: ${{ steps.version.outputs.tag }}
-          FORCE_BUMP_CORE: ${{ inputs.bump_core }}
+          RELEASE_COMPONENT: ${{ inputs.component }}
+          RELEASE_VERSION: ${{ inputs.version }}
         run: |
-          if [[ "${RELEASE_TAG}" == *-* ]]; then
-            PREV_TAG="$(git describe --tags --abbrev=0 --match 'v*' HEAD 2>/dev/null || true)"
+          if [ "${GITHUB_REF}" != "refs/heads/main" ]; then
+            echo "::error::Releases must be dispatched from main, not '${GITHUB_REF}'."
+            exit 1
+          fi
+
+          COMPONENT="${RELEASE_COMPONENT}"
+          VERSION="${RELEASE_VERSION#v}"
+          if ! [[ "${VERSION}" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?$ ]]; then
+            echo "::error::Invalid semantic version '${VERSION}'."
+            exit 1
+          fi
+
+          if [ "${COMPONENT}" = "core" ] || [ "${COMPONENT}" = "all" ]; then
+            TAG="v${VERSION}"
+            TITLE="${TAG}"
+            NEED_RUST=true
           else
-            PREV_TAG="$(git describe --tags --abbrev=0 --match 'v*' --exclude='*-*' HEAD 2>/dev/null || true)"
+            TAG="${COMPONENT}-v${VERSION}"
+            COMP_NAME="$(python3 -c 'import json,sys; print(json.load(open("components.json"))["components"][sys.argv[1]]["name"])' "${COMPONENT}")"
+            TITLE="${COMP_NAME} v${VERSION}"
+            NEED_RUST=false
           fi
-          check_args=(--check-core-bump --prev-tag "${PREV_TAG}")
-          if [ "${FORCE_BUMP_CORE}" = "true" ]; then
-            check_args+=(--force)
-          fi
-          if python3 tools/set_release_version.py "${check_args[@]}"; then
-            BUMP_CORE=true
-            echo "Cornice Core changed (or forced); bumping and rebuilding core."
+
+          if [ "${COMPONENT}" = "passtrue" ] || [ "${COMPONENT}" = "all" ]; then
+            NEED_PC=true
           else
-            BUMP_CORE=false
-            echo "Cornice Core unchanged since ${PREV_TAG}; reusing signed core binary from ${PREV_TAG}."
+            NEED_PC=false
           fi
-          echo "prev_tag=${PREV_TAG}" >> "$GITHUB_OUTPUT"
-          echo "bump_core=${BUMP_CORE}" >> "$GITHUB_OUTPUT"
+
+          if [[ "${VERSION}" == *-* ]]; then
+            IS_PRE=true
+            MAKE_LATEST=false
+          else
+            IS_PRE=false
+            if [ "${COMPONENT}" = "core" ] || [ "${COMPONENT}" = "all" ]; then
+              MAKE_LATEST=true
+            else
+              MAKE_LATEST=false
+            fi
+          fi
+
+          if [ -n "$(git ls-remote origin "refs/tags/${TAG}")" ]; then
+            echo "::error::Tag '${TAG}' already exists."
+            exit 1
+          fi
+
+          if [ "${COMPONENT}" = "core" ] || [ "${COMPONENT}" = "all" ]; then
+            if [ "${IS_PRE}" = "true" ]; then
+              PREV_TAG="$(git describe --tags --abbrev=0 --match 'v*' HEAD 2>/dev/null || true)"
+            else
+              PREV_TAG="$(git describe --tags --abbrev=0 --match 'v*' --exclude='*-*' HEAD 2>/dev/null || true)"
+            fi
+          else
+            if [ "${IS_PRE}" = "true" ]; then
+              PREV_TAG="$(git describe --tags --abbrev=0 --match "${COMPONENT}-v*" HEAD 2>/dev/null || git describe --tags --abbrev=0 --match 'v*' HEAD 2>/dev/null || true)"
+            else
+              PREV_TAG="$(git describe --tags --abbrev=0 --match "${COMPONENT}-v*" --exclude='*-*' HEAD 2>/dev/null || git describe --tags --abbrev=0 --match 'v*' --exclude='*-*' HEAD 2>/dev/null || true)"
+            fi
+          fi
+
+          {
+            echo "component=${COMPONENT}"
+            echo "version=${VERSION}"
+            echo "tag=${TAG}"
+            echo "title=${TITLE}"
+            echo "prev_tag=${PREV_TAG}"
+            echo "is_prerelease=${IS_PRE}"
+            echo "make_latest=${MAKE_LATEST}"
+            echo "need_rust=${NEED_RUST}"
+            echo "need_pc=${NEED_PC}"
+          } >> "$GITHUB_OUTPUT"
 
   frame:
-    name: Build and test Steam Frame (aarch64)
+    name: Build and test Steam Frame (${{ needs.prepare.outputs.component }})
     needs: prepare
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 45
     env:
       CARGO_TERM_COLOR: always
       RUST_BACKTRACE: 1
+      RELEASE_COMPONENT: ${{ needs.prepare.outputs.component }}
       RELEASE_VERSION: ${{ needs.prepare.outputs.version }}
-      PREV_TAG: ${{ needs.prepare.outputs.prev_tag }}
-      BUMP_CORE: ${{ needs.prepare.outputs.bump_core }}
+      NEED_RUST: ${{ needs.prepare.outputs.need_rust }}
     steps:
       - name: Check out repository
         uses: actions/checkout@v7
@@ -121,12 +160,14 @@ jobs:
         background: true
 
       - name: Install stable Rust
+        if: needs.prepare.outputs.need_rust == 'true'
         uses: dtolnay/rust-toolchain@stable
         with:
           components: clippy
           targets: aarch64-unknown-linux-musl
 
       - name: Set up mr boxington cache
+        if: needs.prepare.outputs.need_rust == 'true'
         uses: jdx/mr-boxington-action@v1
         with:
           cache-generation: v1
@@ -134,96 +175,121 @@ jobs:
           incremental: 'false'
           save-on-workflow-dispatch: 'true'
 
-      - name: Sync release versions
+      - name: Sync release version
         shell: bash
-        run: |
-          if [ "$BUMP_CORE" = "true" ]; then
-            python3 tools/set_release_version.py "$RELEASE_VERSION"
-          else
-            python3 tools/set_release_version.py --keep-core-version "$RELEASE_VERSION"
-          fi
+        run: python3 tools/set_release_version.py --component "$RELEASE_COMPONENT" "$RELEASE_VERSION"
 
       - name: Wait for Linux apt dependencies
         wait: linux-apt
 
-      - parallel:
-          - name: Run full test suite
-            run: make test
-
-          - name: Run PassTrue SPIR-V and pixel tests
-            run: make -C modules/passtrue/frame test-ci PYTHON=/usr/bin/python3
+      - name: Run targeted tests
+        shell: bash
+        run: |
+          python3 tools/test_release.py
+          sh -n install.sh
+          sh -n uninstall.sh
+          sh -n status.sh
+          case "$RELEASE_COMPONENT" in
+            core)
+              sh -n core/ui/migration-preview.sh
+              node --check core/ui/inject.js
+              node --check core/ui/previews.js
+              node --test core/ui/settings.test.cjs
+              (cd core && cargo clippy --locked --all-targets -- -D warnings && cargo test --locked)
+              ;;
+            rechargeables)
+              tmp_dir="$(mktemp -d)"
+              trap 'rm -rf "$tmp_dir"' EXIT
+              gcc -O1 -Wall -Wextra -Werror -o "$tmp_dir/test_driver" modules/rechargeables/driver/test_driver.c -lpthread -ldl -lm
+              "$tmp_dir/test_driver"
+              ;;
+            passtrue)
+              make -C modules/passtrue/frame test-ci PYTHON=/usr/bin/python3
+              ;;
+            slo)
+              bash -n modules/slo/frame-slo.sh
+              bash -n modules/slo/frame-slo-resume.sh
+              ;;
+            fixdacsleep)
+              tmp_dir="$(mktemp -d)"
+              trap 'rm -rf "$tmp_dir"' EXIT
+              gcc -std=gnu11 -Os -Wall -Wextra -Werror -shared -fPIC -o "$tmp_dir/libtypec_unbind_guard.so" modules/fixdacsleep/guard/typec_unbind_guard.c -ldl -pthread
+              ;;
+            cheapdac)
+              bash -n modules/cheapdac/usb-dac-keepalive.sh
+              ;;
+            all)
+              make test
+              make -C modules/passtrue/frame test-ci PYTHON=/usr/bin/python3
+              ;;
+          esac
 
       - name: Build optimized aarch64 artifacts and record digests
         shell: bash
         run: |
-          if [ "$BUMP_CORE" = "true" ]; then
-            make -j2 aarch64 bundles
-          else
-            make -j2 aarch64-rechargeables aarch64-passtrue aarch64-fixdacsleep bundles
-            prev_dir="$(mktemp -d)"
-            trap 'rm -rf -- "$prev_dir"' EXIT
-            base="https://github.com/${GITHUB_REPOSITORY}/releases/download/${PREV_TAG}"
-            curl -fsSL --proto =https --tlsv1.2 "${base}/SHA256SUMS.txt" -o "$prev_dir/SHA256SUMS.txt"
-            curl -fsSL --proto =https --tlsv1.2 "${base}/SHA256SUMS.txt.sig" -o "$prev_dir/SHA256SUMS.txt.sig"
-            curl -fsSL --proto =https --tlsv1.2 "${base}/manifest.json" -o "$prev_dir/manifest.json"
-            curl -fsSL --proto =https --tlsv1.2 "${base}/cornice" -o "$prev_dir/cornice"
-            printf 'cornice %s\n' "$(cat .github/release-signing.pub)" > "$prev_dir/allowed_signers"
-            ssh-keygen -Y verify -f "$prev_dir/allowed_signers" -I cornice -n cornice-release \
-              -s "$prev_dir/SHA256SUMS.txt.sig" < "$prev_dir/SHA256SUMS.txt"
-            expected_header="# cornice ${GITHUB_REPOSITORY,,} ${PREV_TAG}"
-            if [ "$(head -n 1 "$prev_dir/SHA256SUMS.txt")" != "$expected_header" ]; then
-              echo "::error::Previous release SHA256SUMS header mismatch"
-              exit 1
-            fi
-            awk 'length($1)==64 && NF==2 && ($2=="manifest.json" || $2=="cornice") { print $1 "  " $2 }' \
-              "$prev_dir/SHA256SUMS.txt" > "$prev_dir/verify.sha256"
-            if [ "$(wc -l < "$prev_dir/verify.sha256")" -ne 2 ]; then
-              echo "::error::Previous release SHA256SUMS missing manifest.json or cornice"
-              exit 1
-            fi
-            (cd "$prev_dir" && sha256sum -c verify.sha256)
-            python3 - "$prev_dir/manifest.json" components.json <<'PY'
-          import json, sys
-          prev_m = json.loads(open(sys.argv[1], encoding="utf-8").read())
-          cur_c = json.loads(open(sys.argv[2], encoding="utf-8").read())
-          pv = prev_m["components"]["core"]["version"]
-          cv = cur_c["components"]["core"]["version"]
-          if pv != cv:
-              raise SystemExit(f"Previous release core version ({pv}) != components.json core version ({cv})")
-          PY
-            install -m 0755 "$prev_dir/cornice" dist/cornice
-          fi
-          cp install.sh uninstall.sh status.sh dist/
-          for so in dist/libframe_rechargeables.so dist/libVkLayer_frame_passtrue.so dist/libtypec_unbind_guard.so; do
+          mkdir -p dist
+          BUILT_FILES=()
+          SO_FILES=()
+          case "$RELEASE_COMPONENT" in
+            core)
+              make aarch64-core
+              cp install.sh uninstall.sh status.sh dist/
+              BUILT_FILES=(cornice install.sh uninstall.sh status.sh)
+              ;;
+            rechargeables)
+              make aarch64-rechargeables
+              BUILT_FILES=(libframe_rechargeables.so)
+              SO_FILES=(dist/libframe_rechargeables.so)
+              ;;
+            passtrue)
+              make aarch64-passtrue
+              BUILT_FILES=(libVkLayer_frame_passtrue.so)
+              SO_FILES=(dist/libVkLayer_frame_passtrue.so)
+              ;;
+            slo)
+              make bundles
+              rm -f dist/cornice-cheapdac.tar.gz
+              BUILT_FILES=(cornice-slo.tar.gz)
+              ;;
+            fixdacsleep)
+              make aarch64-fixdacsleep
+              BUILT_FILES=(libtypec_unbind_guard.so)
+              SO_FILES=(dist/libtypec_unbind_guard.so)
+              ;;
+            cheapdac)
+              make bundles
+              rm -f dist/cornice-slo.tar.gz
+              BUILT_FILES=(cornice-cheapdac.tar.gz)
+              ;;
+            all)
+              make -j2 aarch64 bundles
+              cp install.sh uninstall.sh status.sh dist/
+              BUILT_FILES=(cornice libframe_rechargeables.so libVkLayer_frame_passtrue.so libtypec_unbind_guard.so cornice-slo.tar.gz cornice-cheapdac.tar.gz install.sh uninstall.sh status.sh)
+              SO_FILES=(dist/libframe_rechargeables.so dist/libVkLayer_frame_passtrue.so dist/libtypec_unbind_guard.so)
+              ;;
+          esac
+
+          for so in "${SO_FILES[@]}"; do
             SYMS="$(readelf -Ws "$so")"
             if grep -qE '@GLIBC_2\.(3[5-9]|[4-9][0-9])|@GLIBC_[3-9]|@GLIBC_PRIVATE' <<<"$SYMS"; then
               echo "::error::$so requires GLIBC > 2.34 or GLIBC_PRIVATE"
               exit 1
             fi
           done
-          (cd dist && sha256sum cornice libframe_rechargeables.so libVkLayer_frame_passtrue.so libtypec_unbind_guard.so cornice-slo.tar.gz cornice-cheapdac.tar.gz install.sh uninstall.sh status.sh > frame-artifacts.sha256)
+          (cd dist && sha256sum "${BUILT_FILES[@]}" > frame-artifacts.sha256)
 
       - name: Upload Steam Frame artifacts
         uses: actions/upload-artifact@v7
         with:
           name: cornice-frame-${{ github.run_id }}
-          path: |
-            dist/cornice
-            dist/libframe_rechargeables.so
-            dist/libVkLayer_frame_passtrue.so
-            dist/libtypec_unbind_guard.so
-            dist/cornice-slo.tar.gz
-            dist/cornice-cheapdac.tar.gz
-            dist/install.sh
-            dist/uninstall.sh
-            dist/status.sh
-            dist/frame-artifacts.sha256
+          path: dist/*
           if-no-files-found: error
           compression-level: 0
 
   passtrue-pc:
     name: Build and test PassTrue PC (windows-latest)
     needs: prepare
+    if: needs.prepare.outputs.need_pc == 'true'
     runs-on: windows-latest
     timeout-minutes: 30
     outputs:
@@ -263,11 +329,17 @@ jobs:
       contents: write
     name: Sign and publish release
     needs: [prepare, frame, passtrue-pc]
+    if: always() && needs.prepare.result == 'success' && needs.frame.result == 'success' && (needs.passtrue-pc.result == 'success' || needs.passtrue-pc.result == 'skipped')
     runs-on: ubuntu-latest
     env:
+      RELEASE_COMPONENT: ${{ needs.prepare.outputs.component }}
       RELEASE_VERSION: ${{ needs.prepare.outputs.version }}
       RELEASE_TAG: ${{ needs.prepare.outputs.tag }}
-      BUMP_CORE: ${{ needs.prepare.outputs.bump_core }}
+      RELEASE_TITLE: ${{ needs.prepare.outputs.title }}
+      PREV_TAG: ${{ needs.prepare.outputs.prev_tag }}
+      IS_PRERELEASE: ${{ needs.prepare.outputs.is_prerelease }}
+      MAKE_LATEST: ${{ needs.prepare.outputs.make_latest }}
+      NEED_PC: ${{ needs.prepare.outputs.need_pc }}
       EXPECTED_PC_SHA256: ${{ needs.passtrue-pc.outputs.sha256 }}
     steps:
       - name: Check out repository
@@ -288,54 +360,93 @@ jobs:
         shell: bash
         run: |
           (cd dist && sha256sum --check frame-artifacts.sha256)
-          got_pc="$(sha256sum dist/cornice-passtrue-pc.zip | awk '{print $1}')"
-          if [ "$got_pc" != "$EXPECTED_PC_SHA256" ]; then
-            echo "::error::Transferred cornice-passtrue-pc.zip digest mismatch ($got_pc != $EXPECTED_PC_SHA256)"
-            exit 1
+          if [ "$NEED_PC" = "true" ]; then
+            got_pc="$(sha256sum dist/cornice-passtrue-pc.zip | awk '{print $1}')"
+            if [ "$got_pc" != "$EXPECTED_PC_SHA256" ]; then
+              echo "::error::Transferred cornice-passtrue-pc.zip digest mismatch ($got_pc != $EXPECTED_PC_SHA256)"
+              exit 1
+            fi
           fi
           rm -f dist/frame-artifacts.sha256
 
-      - name: Prepare version commit and local tag
-        shell: bash
-        run: |
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          if [ "$BUMP_CORE" = "true" ]; then
-            python3 tools/set_release_version.py "$RELEASE_VERSION"
-          else
-            python3 tools/set_release_version.py --keep-core-version "$RELEASE_VERSION"
-          fi
-          if ! git diff --quiet core/Cargo.toml core/Cargo.lock components.json; then
-            git add core/Cargo.toml core/Cargo.lock components.json
-            git commit -m "Release ${RELEASE_TAG}"
-          fi
-          git tag -a "$RELEASE_TAG" -m "Release ${RELEASE_TAG}"
-
-      - name: Generate manifest, checksums, and Ed25519 signature
+      - name: Generate manifest, update catalog, and sign with Ed25519
         env:
           RELEASE_SIGNING_KEY: ${{ secrets.RELEASE_SIGNING_KEY }}
         shell: bash
         run: |
-          if [[ "${RELEASE_TAG}" == *-* ]]; then
-            PREV_TAG="$(git describe --tags --abbrev=0 --match 'v*' "${RELEASE_TAG}^" 2>/dev/null || true)"
-          else
-            PREV_TAG="$(git describe --tags --abbrev=0 --match 'v*' --exclude='*-*' "${RELEASE_TAG}^" 2>/dev/null || true)"
-          fi
-          echo "PREV_TAG=${PREV_TAG}" >> "$GITHUB_ENV"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+          python3 tools/set_release_version.py --component "$RELEASE_COMPONENT" "$RELEASE_VERSION"
+
           python3 tools/generate_manifest.py \
             --repo "${GITHUB_REPOSITORY}" \
+            --component "${RELEASE_COMPONENT}" \
             --tag "${RELEASE_TAG}" \
             --prev-tag "${PREV_TAG}" \
             --dist dist
+
+          if [ "$IS_PRERELEASE" = "true" ]; then
+            CHANNEL="prerelease"
+            CATALOG_FILE="catalog-prerelease.json"
+          else
+            CHANNEL="stable"
+            CATALOG_FILE="catalog.json"
+          fi
+
+          SEED_ARGS=()
+          if [ ! -f "$CATALOG_FILE" ] && [ "$RELEASE_COMPONENT" != "all" ]; then
+            if [ "$CHANNEL" = "prerelease" ] && [ -f catalog.json ]; then
+              cp catalog.json "$CATALOG_FILE"
+              python3 -c 'import json,sys; p=sys.argv[1]; d=json.load(open(p)); d["channel"]="prerelease"; open(p,"wb").write((json.dumps(d,indent=2)+"\n").encode())' "$CATALOG_FILE"
+            else
+              SEED_TAG="$(git describe --tags --abbrev=0 --match 'v*' --exclude='*-*' HEAD 2>/dev/null || true)"
+              if [ -n "$SEED_TAG" ]; then
+                seed_dir="$(mktemp -d)"
+                base="https://github.com/${GITHUB_REPOSITORY}/releases/download/${SEED_TAG}"
+                curl -fsSL --proto =https --tlsv1.2 "${base}/SHA256SUMS.txt" -o "$seed_dir/SHA256SUMS.txt"
+                curl -fsSL --proto =https --tlsv1.2 "${base}/SHA256SUMS.txt.sig" -o "$seed_dir/SHA256SUMS.txt.sig"
+                curl -fsSL --proto =https --tlsv1.2 "${base}/manifest.json" -o "$seed_dir/manifest.json"
+                printf 'cornice %s\n' "$(cat .github/release-signing.pub)" > "$seed_dir/allowed_signers"
+                ssh-keygen -Y verify -f "$seed_dir/allowed_signers" -I cornice -n cornice-release \
+                  -s "$seed_dir/SHA256SUMS.txt.sig" < "$seed_dir/SHA256SUMS.txt"
+                [ "$(head -n 1 "$seed_dir/SHA256SUMS.txt")" = "# cornice ${GITHUB_REPOSITORY,,} ${SEED_TAG}" ]
+                awk '$2=="manifest.json" { print $1 "  " $2 }' "$seed_dir/SHA256SUMS.txt" > "$seed_dir/verify.sha256"
+                [ "$(wc -l < "$seed_dir/verify.sha256")" -eq 1 ]
+                (cd "$seed_dir" && sha256sum -c verify.sha256)
+                pc_sha="$(awk '$2=="cornice-passtrue-pc.zip" {print $1}' "$seed_dir/SHA256SUMS.txt")"
+                SEED_ARGS=(--seed-manifest "$seed_dir/manifest.json" --seed-pc-sha256 "$pc_sha")
+              fi
+            fi
+          fi
+
+          python3 tools/update_catalog.py \
+            --catalog "$CATALOG_FILE" \
+            --manifest dist/manifest.json \
+            --repo "${GITHUB_REPOSITORY}" \
+            --channel "$CHANNEL" \
+            "${SEED_ARGS[@]}"
+
           umask 077
           signing_dir="$(mktemp -d)"
           trap 'rm -rf -- "$signing_dir"' EXIT
           printf '%s\n' "$RELEASE_SIGNING_KEY" > "$signing_dir/key"
           unset RELEASE_SIGNING_KEY
           printf 'cornice %s\n' "$(cat .github/release-signing.pub)" > "$signing_dir/allowed_signers"
+
           ssh-keygen -Y sign -f "$signing_dir/key" -n cornice-release dist/SHA256SUMS.txt
           ssh-keygen -Y verify -f "$signing_dir/allowed_signers" -I cornice \
             -n cornice-release -s dist/SHA256SUMS.txt.sig < dist/SHA256SUMS.txt
+
+          ssh-keygen -Y sign -f "$signing_dir/key" -n cornice-catalog "$CATALOG_FILE"
+          ssh-keygen -Y verify -f "$signing_dir/allowed_signers" -I cornice \
+            -n cornice-catalog -s "${CATALOG_FILE}.sig" < "$CATALOG_FILE"
+
+          git add core/Cargo.toml core/Cargo.lock components.json "$CATALOG_FILE" "${CATALOG_FILE}.sig"
+          if ! git diff --cached --quiet; then
+            git commit -m "Release ${RELEASE_TAG}"
+          fi
+          git tag -a "$RELEASE_TAG" -m "Release ${RELEASE_TAG}"
           cat dist/SHA256SUMS.txt
 
       - name: Publish GitHub Release
@@ -344,40 +455,38 @@ jobs:
         shell: bash
         run: |
           if [ -n "${PREV_TAG:-}" ]; then
-            COMMITS="$(git log "${PREV_TAG}..${RELEASE_TAG}" --no-merges --grep='^Release v' --invert-grep --pretty=format:'- %s (%h)')"
+            COMMITS="$(git log "${PREV_TAG}..${RELEASE_TAG}" --no-merges --grep='^Release ' --invert-grep --pretty=format:'- %s (%h)')"
           else
-            COMMITS="$(git log "${RELEASE_TAG}" --no-merges --grep='^Release v' --invert-grep --pretty=format:'- %s (%h)')"
+            COMMITS="$(git log "${RELEASE_TAG}" --no-merges --grep='^Release ' --invert-grep --pretty=format:'- %s (%h)')"
           fi
           {
             echo "## Changes"
             echo ""
-            if [ -n "$COMMITS" ]; then echo "$COMMITS"; else echo "- Initial Cornice release."; fi
+            if [ -n "$COMMITS" ]; then echo "$COMMITS"; else echo "- Release ${RELEASE_TITLE}."; fi
             if [ -n "${PREV_TAG:-}" ]; then
               echo ""
               echo "**Full Changelog**: https://github.com/${GITHUB_REPOSITORY}/compare/${PREV_TAG}...${RELEASE_TAG}"
             fi
           } > /tmp/release-notes.md
 
-          RELEASE_ARGS=(
-            dist/manifest.json
-            dist/SHA256SUMS.txt
-            dist/SHA256SUMS.txt.sig
-            dist/cornice
-            dist/libframe_rechargeables.so
-            dist/libVkLayer_frame_passtrue.so
-            dist/libtypec_unbind_guard.so
-            dist/cornice-slo.tar.gz
-            dist/cornice-cheapdac.tar.gz
-            dist/cornice-passtrue-pc.zip
-            dist/install.sh
-            dist/uninstall.sh
-            dist/status.sh
-            --title "${RELEASE_TAG}"
+          RELEASE_ARGS=()
+          for f in dist/*; do
+            RELEASE_ARGS+=("$f")
+          done
+          RELEASE_ARGS+=(
+            --title "${RELEASE_TITLE}"
             --notes-file /tmp/release-notes.md
+            --verify-tag
+            --draft
           )
-          if [[ "${RELEASE_TAG}" == *-* ]]; then
+          if [ "$IS_PRERELEASE" = "true" ]; then
             RELEASE_ARGS+=(--prerelease)
+          elif [ "$MAKE_LATEST" = "true" ]; then
+            RELEASE_ARGS+=(--latest)
+          else
+            RELEASE_ARGS+=(--latest=false)
           fi
+
           git push --atomic origin HEAD:main "$RELEASE_TAG"
-          gh release create "${RELEASE_TAG}" "${RELEASE_ARGS[@]}" --verify-tag --draft
+          gh release create "${RELEASE_TAG}" "${RELEASE_ARGS[@]}"
           gh release edit "${RELEASE_TAG}" --draft=false

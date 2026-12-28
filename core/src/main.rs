@@ -232,12 +232,32 @@ impl SteamContext {
             || pending_fix.is_some();
         let pending_reboot = root.slo.ath12k_reboot_needed;
 
+        let mut enabled_modules = std::collections::BTreeSet::new();
+        enabled_modules.insert("core".to_string());
+        if rech.enabled {
+            enabled_modules.insert("rechargeables".to_string());
+        }
+        if pt.enabled {
+            enabled_modules.insert("passtrue".to_string());
+        }
+        if cheap.enabled {
+            enabled_modules.insert("cheapdac".to_string());
+        }
+        if root.slo.enabled {
+            enabled_modules.insert("slo".to_string());
+        }
+        if root.fixdacsleep.enabled {
+            enabled_modules.insert("fixdacsleep".to_string());
+        }
+
         let status = current_update_status();
-        let available = update_state.available().filter(|rel| {
-            !status
-                .as_ref()
-                .is_some_and(|s| s.tag == rel.tag && s.phase == "complete")
-        });
+        let available = update_state
+            .refresh_available(&enabled_modules)
+            .filter(|rel| {
+                !status
+                    .as_ref()
+                    .is_some_and(|s| s.tag == rel.tag && s.phase == "complete")
+            });
 
         let offer_changed = self.offer.as_ref().map(|o| &o.release) != available.as_ref();
         let offer_retry = self.offer.as_ref().is_some_and(|o| {
@@ -737,10 +757,12 @@ fn run_cli_update(explicit_tag: Option<&str>) -> Result<(), String> {
             }
         }
     }
-    let tag = match explicit_tag {
+    let target = match explicit_tag {
         Some(t) => {
             if !is_valid_release_tag(t) {
-                return Err(format!("Invalid release tag '{t}' (expected e.g. v0.2.0)."));
+                return Err(format!(
+                    "Invalid release tag '{t}' (expected e.g. v0.2.0 or slo-v0.1.2)."
+                ));
             }
             println!("[cornice] Updating to release {t}...");
             t.to_string()
@@ -749,16 +771,17 @@ fn run_cli_update(explicit_tag: Option<&str>) -> Result<(), String> {
             println!("[cornice] Checking GitHub Releases for updates...");
             match check_for_update()? {
                 Some(upd) => {
-                    println!("[cornice] Update available: {}", upd.tag);
+                    println!("[cornice] Updates available:");
                     for d in &upd.deltas {
                         let note = if d.summary.is_empty() {
                             String::new()
                         } else {
                             format!(" ({})", d.summary)
                         };
+                        let state_note = if d.enabled_now { "" } else { " [disabled]" };
                         println!(
-                            "  - {}: v{} -> v{}{note}",
-                            d.name, d.from_version, d.to_version
+                            "  - {}: v{} -> v{} [{}]{state_note}{note}",
+                            d.name, d.from_version, d.to_version, d.tag
                         );
                     }
                     if let Some(pc_ver) = &upd.passtrue_pc_bumped {
@@ -766,11 +789,11 @@ fn run_cli_update(explicit_tag: Option<&str>) -> Result<(), String> {
                             "[cornice] Note: PassTrue PC companion also updated to v{pc_ver}."
                         );
                     }
-                    upd.tag
+                    "catalog".to_string()
                 }
                 None => {
                     println!(
-                        "[cornice] Cornice v{} is already up to date.",
+                        "[cornice] Cornice v{} and all mods are already up to date.",
                         env!("CARGO_PKG_VERSION")
                     );
                     return Ok(());
@@ -789,13 +812,17 @@ fn run_cli_update(explicit_tag: Option<&str>) -> Result<(), String> {
         .arg(&lock_path)
         .arg(&exe)
         .arg("update-worker")
-        .arg(&tag)
+        .arg(&target)
         .status()
         .map_err(|e| format!("Failed to invoke flock for update: {e}"))?;
     if !status.success() {
         return Err(format!("Update failed (exit {status})."));
     }
-    println!("[cornice] Updated to {tag}.");
+    if target == "catalog" {
+        println!("[cornice] Updates installed.");
+    } else {
+        println!("[cornice] Updated to {target}.");
+    }
     Ok(())
 }
 
