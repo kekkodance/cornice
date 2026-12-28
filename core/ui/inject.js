@@ -2586,7 +2586,8 @@
       const button = reboot ? "Restart Steam Frame" : "Restart SteamVR";
       const pendingItems = modules.filter(item => item.pending && item.mod.installed);
       const pending = pendingItems.map(item => item.title);
-      const description = reboot ? "Apply the new Wi-Fi driver settings."
+      const description = reboot
+        ? (state.pendingSlo ? "Apply Single-Link Operation and Wi-Fi driver settings." : "Apply the new Wi-Fi driver settings.")
         : pending.length ? "Apply changes to " + new Intl.ListFormat("en").format(pending) + "."
         : "Apply pending mod changes.";
       const outdated = (offer && offer.affectsEnabled !== false && Array.isArray(offer.components))
@@ -2677,7 +2678,8 @@
       const description = [];
       if (mod.version) description.push("Version " + mod.version);
       if (item.pending && mod.installed && !item.unavailable) {
-        description.push(mod.enabled ? "Turns on after SteamVR restarts" : "Turns off after SteamVR restarts");
+        const target = id === "slo" && state.pendingReboot ? "Steam Frame" : "SteamVR";
+        description.push(mod.enabled ? "Turns on after " + target + " restarts" : "Turns off after " + target + " restarts");
       }
       const rows = [renderStatusField("Status", description.join(" \u2022 "), status(item))];
       if (item.unavailable || !mod.installed) return [renderSection(Section, title, rows)];

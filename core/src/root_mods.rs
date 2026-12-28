@@ -46,6 +46,8 @@ mod unix_daemon {
     const SLO_DIR: &str = "/var/lib/cornice/modules/slo";
     const SLO_MODPROBE_PATH: &str = "/etc/modprobe.d/ath12k.conf";
     const SLO_MODPROBE_STATE_DIR: &str = "/var/lib/cornice/modules/slo/ath12k-override";
+    const SLO_MODPROBE_USER_OFF: &str =
+        "/var/lib/cornice/modules/slo/ath12k-override/user-disabled";
     const SLO_STATE_DIR: &str = "/run/cornice-slo";
 
     const FIXDAC_SO_PATH: &str = "/var/lib/cornice/modules/fixdacsleep/libtypec_unbind_guard.so";
@@ -176,6 +178,7 @@ mod unix_daemon {
                 ));
             }
             let _ = systemctl(&["reenable", "cornice-slo-resume.service"]);
+            let _ = set_slo_ath12k_override(true, false);
         } else {
             let _ = systemctl(&["disable", "--now", "cornice-slo-resume.service"]);
             let _ = systemctl(&["disable", "--now", "cornice-slo.service"]);
@@ -190,6 +193,7 @@ mod unix_daemon {
                     .args(["delete", "table", "inet", tbl])
                     .output();
             }
+            let _ = set_slo_ath12k_override(false, false);
         }
         Ok(())
     }
@@ -218,11 +222,15 @@ mod unix_daemon {
         Ok(())
     }
 
-    pub fn set_slo_ath12k_override(enable: bool) -> Result<bool, String> {
+    pub fn set_slo_ath12k_override(
+        enable: bool,
+        explicit_user_toggle: bool,
+    ) -> Result<bool, String> {
         let modprobe = Path::new(SLO_MODPROBE_PATH);
         let state_dir = Path::new(SLO_MODPROBE_STATE_DIR);
         let applied = state_dir.join("applied");
         let prior = state_dir.join("prior");
+        let user_off = Path::new(SLO_MODPROBE_USER_OFF);
 
         if modprobe.is_symlink() {
             return Err(format!(
@@ -269,6 +277,7 @@ mod unix_daemon {
                         .map_err(|e| format!("Could not back up existing ath12k.conf: {e}"))?;
                 }
             }
+            let _ = fs::remove_file(user_off);
             write_atomic_file(&applied, ".applied.tmp", ATH12K_CONF_CONTENT)
                 .map_err(|e| format!("Could not record ath12k override ownership: {e}"))?;
             write_atomic_file(modprobe, ".cornice-ath12k.tmp", ATH12K_CONF_CONTENT)
@@ -290,12 +299,18 @@ mod unix_daemon {
                     }
                     let _ = fs::remove_file(&applied);
                     let _ = fs::remove_file(&prior);
-                    let _ = fs::remove_dir(state_dir);
                 } else if modprobe.exists() {
                     return Err(format!(
                         "{SLO_MODPROBE_PATH} was modified outside Cornice; refusing to overwrite."
                     ));
                 }
+            }
+            if explicit_user_toggle {
+                let _ = fs::create_dir_all(state_dir);
+                let _ = write_atomic_file(user_off, ".user-off.tmp", "1\n");
+            } else {
+                let _ = fs::remove_file(user_off);
+                let _ = fs::remove_dir(state_dir);
             }
             let runtime = fs::read_to_string("/sys/module/ath12k/parameters/rx_reorder_timeout")
                 .unwrap_or_default();
@@ -789,7 +804,7 @@ mod unix_daemon {
                         false,
                     );
                 };
-                match set_slo_ath12k_override(enabled) {
+                match set_slo_ath12k_override(enabled, true) {
                     Ok(reboot_needed) => (
                         obj(vec![
                             ("ok", Json::Bool(true)),
@@ -928,6 +943,12 @@ mod unix_daemon {
             .and_then(|s| s.trim().parse().ok())
             .ok_or_else(|| format!("Missing or invalid {SYSTEM_OWNER_UID_FILE}"))?;
         sync_embedded_scripts_in(Path::new(SYSTEM_LIB_DIR));
+        if systemctl_ok(&["is-enabled", "cornice-slo.service"])
+            && !Path::new(SLO_MODPROBE_PATH).exists()
+            && !Path::new(SLO_MODPROBE_USER_OFF).is_file()
+        {
+            let _ = set_slo_ath12k_override(true, false);
+        }
 
         let sock_path =
             std::env::var("CORNICE_CONTROL_SOCK").unwrap_or_else(|_| CONTROL_SOCK_PATH.to_string());

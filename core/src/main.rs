@@ -231,11 +231,19 @@ impl SteamContext {
         }
         let steamvr_mismatch =
             (rech.enabled != rech.loaded_in_vrserver) || (pt.enabled != pt.loaded_in_vrcompositor);
+        let pending_slo_needs_reboot = pending_slo.is_some_and(|want| {
+            if want {
+                root.slo.rx_reorder_runtime != "0,0,0,0"
+                    && root.slo.rx_reorder_runtime != "unavailable"
+            } else {
+                root.slo.ath12k_override_enabled && root.slo.rx_reorder_runtime == "0,0,0,0"
+            }
+        });
+        let pending_reboot = root.slo.ath12k_reboot_needed || pending_slo_needs_reboot;
         let pending_steamvr = self.pending_steamvr_restart
             || steamvr_mismatch
-            || pending_slo.is_some()
-            || pending_fix.is_some();
-        let pending_reboot = root.slo.ath12k_reboot_needed;
+            || pending_fix.is_some()
+            || (pending_slo.is_some() && !pending_slo_needs_reboot);
 
         let mut enabled_modules = std::collections::BTreeSet::new();
         enabled_modules.insert("core".to_string());
@@ -1018,9 +1026,6 @@ fn run_cli_toggle(enable: bool, raw_args: &[String]) -> Result<(), String> {
             }
             "slo" => {
                 call_daemon_checked("set_slo_enabled", enable, 30)?;
-                if let Err(e) = call_daemon_checked("set_slo_ath12k", enable, 15) {
-                    eprintln!("[cornice] Warning: could not update ath12k override: {e}");
-                }
                 println!("[cornice] {action_past} Single-Link Operation.");
             }
             "fixdacsleep" => {
