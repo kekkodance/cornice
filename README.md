@@ -7,7 +7,7 @@ Mod manager and SteamOS Settings panel for Steam Frame.
 
 Cornice combines `frame-rechargeables`, `frame-SLO`, `frame-fixDACsleep`, and `frame-passtrue` into one installable package with a native **Settings -> Cornice** section, per-component signed updates, and native SteamOS update notifications.
 
-- **All 5 mods in one place**: toggle each mod and change its settings directly at the bottom of the SteamOS Settings. 
+- **All mods in one place**: toggle each mod and change its settings directly at the bottom of the SteamOS Settings. 
 - **Per-component updates**: Ed25519-signed releases track each component on its own, so updating Single-Link Operation (for example) only restarts the Wi-Fi watcher without touching SteamVR.
 - **Native update alerts**: checks GitHub Releases daily (or on demand) and lets you update from a SteamOS notification or with `cornice update`.
 - **Clean migration**: installing Cornice automatically migrates any previous standalone copies of `frame-rechargeables`, `frame-SLO`, `frame-fixDACsleep`, or `frame-passtrue`.
@@ -57,20 +57,10 @@ curl -fsSL https://raw.githubusercontent.com/kekkodance/cornice/main/install.sh 
 
 Then open **Settings -> Cornice** in the headset to turn on and configure the mods you want.
 
-### Reviewing the interface
 
-Scroll to **Settings -> Cornice -> Developer menu**. Choose an update package to preview the toast, tray entry, Settings row, confirmation and progress dialogs. **Clear previews** removes only test notifications. The Windows fix alert uses the PassTrue notification template. Entries marked **sample** use example messages to show each mod's branding.
+### PassTrue PC Companion
 
-**Interactive settings** lets you try switches, Advanced pages, restarts and error states with temporary data. Use **Exit preview** to discard changes.
-
-**Start dry run** shows the old frame-rechargeables migration prompt. Choose **Later** to try the old Controller settings or **Open Installer** to launch real Konsole. Press Enter at the dry-run prompts. Never enter a password. The terminal prints a simulation and reports completion to Cornice. It does not run the installer, download packages, authenticate or restart services. After a successful rehearsal, open Rechargeables under Advanced to check the sample battery selection.
-
-
-### PassTrue Windows PC Companion *(only if using PassTrue)*
-
-The installer verifies the release signature using `ssh-keygen -Y verify`. If your Windows OpenSSH Client lacks that command, update OpenSSH. The installer also checks for Git for Windows when OpenSSH is missing.
-
-Close **SteamVR**, open **PowerShell** on your Windows PC, and run the following command.
+Close **SteamVR**, open **PowerShell** on Windows and run:
 
 ```powershell
 irm https://raw.githubusercontent.com/kekkodance/cornice/main/install-passtrue-pc.ps1 | iex
@@ -81,11 +71,11 @@ irm https://raw.githubusercontent.com/kekkodance/cornice/main/install-passtrue-p
 If SteamUI is broken or you prefer Konsole:
 
 ```sh
-cornice update          # check and install signed component updates
-cornice update v0.2.0   # install a specific signed release tag
+cornice update          # check and install component updates
+cornice update v0.2.0   # install a specific release tag
 cornice enable <mod>    # enable one or more mods (rechargeables, passtrue, slo, fixdacsleep, cheapdac)
 cornice disable <mod>   # disable one or more mods
-cornice status          # show status across all 5 mods
+cornice status          # show status across all mods
 cornice version         # print installed Cornice version
 ```
 
