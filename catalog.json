@@ -5,13 +5,13 @@
   "components": {
     "core": {
       "name": "Cornice Core",
-      "version": "0.2.0",
-      "tag": "v0.2.0",
+      "version": "0.2.2",
+      "tag": "v0.2.2",
       "artifact": "cornice",
-      "sha256": "1f4a1b2101745313ac2e1159216065ca08ef5755ecdf86e1020c702418d0bbc0",
+      "sha256": "5b287d8ec6c410dd94f9dc5f17473994c8590b9b51e9e777116d7bac2e2e69da",
       "restart": "ui",
       "scope": "core",
-      "summary": "Add Arcturus Tweaks module and improve update handling; Add outdated-mod restart scene to Developer menu previews"
+      "summary": ""
     },
     "rechargeables": {
       "name": "Rechargeables",
