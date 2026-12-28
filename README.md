@@ -1,7 +1,6 @@
 <div align="center">
   <img src="assets/icon.svg" width="128" height="128" alt="Cornice logo" />
-  <h1>Cornice</h1>
-  <sub><sub><i>(cor-NEE-cheh)</i></sub></sub>
+  <h1>Cornice<br /><sup><sup><sub><sub><i>(cor-NEE-cheh)</i></sub></sub></sup></sup></h1>
 </div>
 
 Mod manager and SteamOS Settings panel for Steam Frame.
