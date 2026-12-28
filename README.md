@@ -7,7 +7,7 @@ Mod manager and SteamOS Settings panel for Steam Frame.
 
 <img src="assets/cornice-settings.png" width="1078" alt="Cornice in SteamOS Settings" />
 
-Cornice combines `frame-rechargeables`, `frame-SLO`, `frame-fixDACsleep`, `frame-passtrue`, and Arcturus Tweaks into one installable package with a native **Settings -> Cornice** section, per-component signed updates, and native SteamOS update notifications.
+Cornice combines my previously independent modifications into one installable package with a native **Settings -> Cornice** section, per-component signed updates, and native SteamOS update notifications.
 
 - **All mods in one place**: toggle each mod and change its settings directly at the bottom of the SteamOS Settings. 
 - **Per-component updates**: Ed25519-signed releases track each component on its own, so updating Single-Link Operation (for example) only restarts the Wi-Fi watcher without touching SteamVR.
