@@ -6,7 +6,7 @@
 //!   cornice update [TAG]        Check for and install signed component updates from the terminal
 //!   cornice enable MOD [...]    Enable one or more modules from the terminal
 //!   cornice disable MOD [...]   Disable one or more modules from the terminal
-//!   cornice status              Show status across all 5 modules
+//!   cornice status              Show status across all 6 modules
 //!   cornice update-worker TAG   Apply a signed per-component delta update under flock (user)
 //!   cornice gen-tone PATH       Generate the 10-second 21 kHz -48 dBFS stereo PCM tone file
 //!   cornice version             Print installed Cornice version
@@ -26,16 +26,20 @@ use crate::cdp::{
 };
 use crate::ipc::{call_daemon, daemon_socket_exists};
 use crate::json::{jopt_str, json_escape_str, jstr, obj, Json, JsonParser};
-use crate::state::{configured_repo, random_hex_16, FixDacSleepStatus, SloConfig, SloStatus};
+use crate::state::{
+    configured_repo, random_hex_16, ArcturusTweaksConfig, FixDacSleepStatus, SloConfig, SloStatus,
+};
 use crate::updater::{
     check_for_update, current_update_status, is_valid_release_tag, launch_update,
     read_notified_version, run_update_worker, spawn_update_checker, write_notified_version,
     AvailableUpdate, SharedUpdateState,
 };
 use crate::user_mods::{
-    dismiss_passtrue_pc_host, generate_ultrasonic_tone, read_cheapdac_status, read_chemistry,
-    read_passtrue_status, read_rechargeables_status, restart_steamvr, set_cheapdac_enabled,
-    set_passtrue_enabled, set_rechargeables_enabled, write_chemistry,
+    dismiss_passtrue_pc_host, generate_ultrasonic_tone, normalize_arcturus_wb_mode,
+    read_arcturus_tweaks_config, read_arcturus_tweaks_status, read_cheapdac_status, read_chemistry,
+    read_passtrue_status, read_rechargeables_status, restart_steamvr, round_arcturus_kelvin,
+    round_arcturus_notif_pct, set_arcturus_tweaks_enabled, set_cheapdac_enabled,
+    set_passtrue_enabled, set_rechargeables_enabled, write_arcturus_tweaks_config, write_chemistry,
 };
 use std::env;
 use std::io::{self, Write};
@@ -211,6 +215,7 @@ impl SteamContext {
         let rech = read_rechargeables_status();
         let pt = read_passtrue_status();
         let cheap = read_cheapdac_status();
+        let arcturus = read_arcturus_tweaks_status();
         let mut root = query_root_snapshot();
         let pending_slo = SLO.pending();
         let pending_fix = FIX_DAC.pending();
@@ -243,12 +248,50 @@ impl SteamContext {
         if cheap.enabled {
             enabled_modules.insert("cheapdac".to_string());
         }
+        if arcturus.enabled {
+            enabled_modules.insert("arcturus-tweaks".to_string());
+        }
         if root.slo.enabled {
             enabled_modules.insert("slo".to_string());
         }
         if root.fixdacsleep.enabled {
             enabled_modules.insert("fixdacsleep".to_string());
         }
+
+        let mut installed_modules = std::collections::BTreeSet::new();
+        if rech.installed {
+            installed_modules.insert("rechargeables".to_string());
+        }
+        if pt.installed {
+            installed_modules.insert("passtrue".to_string());
+        }
+        if cheap.installed {
+            installed_modules.insert("cheapdac".to_string());
+        }
+        if arcturus.installed {
+            installed_modules.insert("arcturus-tweaks".to_string());
+        }
+        if root.slo.installed {
+            installed_modules.insert("slo".to_string());
+        }
+        if root.fixdacsleep.installed {
+            installed_modules.insert("fixdacsleep".to_string());
+        }
+
+        let mut known_modules = crate::state::read_known_modules().unwrap_or_default();
+        let enabled_unseen: Vec<&str> = enabled_modules
+            .iter()
+            .filter(|id| *id != "core" && !known_modules.contains(*id))
+            .map(String::as_str)
+            .collect();
+        if !enabled_unseen.is_empty() {
+            let _ = crate::state::mark_modules_known(&enabled_unseen);
+            for id in enabled_unseen {
+                known_modules.insert(id.to_string());
+            }
+        }
+        let new_modules =
+            crate::state::compute_new_modules(&known_modules, &installed_modules, &enabled_modules);
 
         let status = current_update_status();
         let available = update_state
@@ -324,6 +367,10 @@ impl SteamContext {
             ("pendingReboot", Json::Bool(pending_reboot)),
             ("lastError", jopt_str(self.last_error.as_deref())),
             (
+                "newModules",
+                Json::Arr(new_modules.iter().map(jstr).collect()),
+            ),
+            (
                 "modules",
                 obj(vec![
                     ("rechargeables", rech.to_json()),
@@ -331,6 +378,7 @@ impl SteamContext {
                     ("slo", root.slo.to_json()),
                     ("fixdacsleep", root.fixdacsleep.to_json()),
                     ("cheapdac", cheap.to_json()),
+                    ("arcturus-tweaks", arcturus.to_json()),
                 ]),
             ),
             ("update", update_json),
@@ -400,6 +448,40 @@ impl SteamContext {
             "set_cheapdac_enabled" => {
                 let enabled = req.get("enabled").and_then(Json::as_bool).unwrap_or(false);
                 set_cheapdac_enabled(enabled)
+            }
+            "set_arcturus-tweaks_enabled" => {
+                let enabled = req.get("enabled").and_then(Json::as_bool).unwrap_or(false);
+                set_arcturus_tweaks_enabled(enabled, true)
+            }
+            "set_arcturus_tweaks_config" => {
+                let mut cfg: ArcturusTweaksConfig = read_arcturus_tweaks_config();
+                if let Some(v) = req.get("wbEnabled").and_then(Json::as_bool) {
+                    cfg.wb_enabled = v;
+                }
+                if let Some(v) = req.get("ledPreviewEnabled").and_then(Json::as_bool) {
+                    cfg.led_preview_enabled = v;
+                }
+                if let Some(v) = req.get("wbMode").and_then(Json::as_str) {
+                    cfg.wb_mode = normalize_arcturus_wb_mode(v).to_string();
+                }
+                if let Some(v) = req.get("wbKelvin").and_then(Json::as_u64) {
+                    cfg.wb_kelvin = round_arcturus_kelvin(v.min(12000) as i32);
+                } else if let Some(v) = req.get("wbKelvin").and_then(Json::as_str) {
+                    if let Ok(parsed) = v.trim().parse::<i32>() {
+                        cfg.wb_kelvin = round_arcturus_kelvin(parsed);
+                    }
+                }
+                if let Some(v) = req.get("notifSizeEnabled").and_then(Json::as_bool) {
+                    cfg.notif_size_enabled = v;
+                }
+                if let Some(v) = req.get("notifSizePct").and_then(Json::as_u64) {
+                    cfg.notif_size_pct = round_arcturus_notif_pct(v.min(500) as i32);
+                } else if let Some(v) = req.get("notifSizePct").and_then(Json::as_str) {
+                    if let Ok(parsed) = v.trim().parse::<i32>() {
+                        cfg.notif_size_pct = round_arcturus_notif_pct(parsed);
+                    }
+                }
+                write_arcturus_tweaks_config(&cfg)
             }
             "set_slo_enabled" | "set_fixdacsleep_enabled" => {
                 let root = query_root_snapshot();
@@ -472,20 +554,22 @@ impl SteamContext {
                 }
                 r
             }
-            "reboot_system" => call_daemon(
-                &obj(vec![("op", jstr("reboot_system"))]),
-                Duration::from_secs(10),
-            )
-            .and_then(|resp| {
-                if resp.get("ok").and_then(Json::as_bool) == Some(true) {
-                    Ok(())
-                } else {
-                    Err(resp
-                        .get("error")
-                        .and_then(Json::as_str)
-                        .unwrap_or("Could not reboot headset.")
-                        .to_string())
-                }
+            "reboot_system" => FIX_DAC.apply().and_then(|_| SLO.apply()).and_then(|_| {
+                call_daemon(
+                    &obj(vec![("op", jstr("reboot_system"))]),
+                    Duration::from_secs(10),
+                )
+                .and_then(|resp| {
+                    if resp.get("ok").and_then(Json::as_bool) == Some(true) {
+                        Ok(())
+                    } else {
+                        Err(resp
+                            .get("error")
+                            .and_then(Json::as_str)
+                            .unwrap_or("Could not reboot headset.")
+                            .to_string())
+                    }
+                })
             }),
             "check_updates" => {
                 update_state.request_check_now();
@@ -537,7 +621,19 @@ impl SteamContext {
         match params.get("name").and_then(Json::as_str) {
             Some(BINDING_ACTION) => self.handle_action(payload, update_state),
             Some(BINDING_NOTIF_DISPATCHED) => {
-                if let Some(offer) = self
+                if let Some(rest) = payload.strip_prefix("new-modules:") {
+                    let ids: Vec<&str> = rest
+                        .split(',')
+                        .map(str::trim)
+                        .filter(|s| !s.is_empty())
+                        .collect();
+                    if !ids.is_empty() {
+                        if let Err(e) = crate::state::mark_modules_known(&ids) {
+                            log(&format!("Could not record known modules: {e}"));
+                        }
+                        self.refresh = true;
+                    }
+                } else if let Some(offer) = self
                     .offer
                     .as_mut()
                     .filter(|o| o.release.tag == payload && !o.notified)
@@ -725,6 +821,8 @@ fn run_session(
 
 fn run_ui() {
     let port = cdp_port();
+    crate::state::sync_embedded_scripts_in(&crate::state::user_share_dir());
+    crate::state::ensure_known_modules_initialized();
     let _ = read_chemistry(); // verify config access cleanly
     log(&format!(
         "Starting Cornice UI daemon v{} (CDP {}:{}, root_helper={})",
@@ -833,6 +931,7 @@ fn normalize_module_name(raw: &str) -> Option<&'static str> {
         "slo" | "frame-slo" | "single-link-operation" => Some("slo"),
         "fixdacsleep" | "frame-fixdacsleep" | "fix-dac-sleep" => Some("fixdacsleep"),
         "cheapdac" | "cheap-dac" | "i-have-a-cheap-dac" => Some("cheapdac"),
+        "arcturus-tweaks" | "arcturustweaks" | "arcturus" => Some("arcturus-tweaks"),
         _ => None,
     }
 }
@@ -879,7 +978,7 @@ fn run_cli_toggle(enable: bool, raw_args: &[String]) -> Result<(), String> {
             }
             let Some(canonical) = normalize_module_name(trimmed) else {
                 return Err(format!(
-                    "Unknown module '{trimmed}'. Valid modules: rechargeables, passtrue, slo, fixdacsleep, cheapdac."
+                    "Unknown module '{trimmed}'. Valid modules: rechargeables, passtrue, slo, fixdacsleep, cheapdac, arcturus-tweaks."
                 ));
             };
             if !mods.contains(&canonical) {
@@ -891,7 +990,7 @@ fn run_cli_toggle(enable: bool, raw_args: &[String]) -> Result<(), String> {
     if mods.is_empty() {
         let verb = if enable { "enable" } else { "disable" };
         return Err(format!(
-            "Usage: cornice {verb} [--no-restart] <rechargeables|passtrue|slo|fixdacsleep|cheapdac> [...]"
+            "Usage: cornice {verb} [--no-restart] <rechargeables|passtrue|slo|fixdacsleep|cheapdac|arcturus-tweaks> [...]"
         ));
     }
 
@@ -912,6 +1011,10 @@ fn run_cli_toggle(enable: bool, raw_args: &[String]) -> Result<(), String> {
             "cheapdac" => {
                 set_cheapdac_enabled(enable)?;
                 println!("[cornice] {action_past} I Have a Cheap DAC.");
+            }
+            "arcturus-tweaks" => {
+                set_arcturus_tweaks_enabled(enable, !no_restart)?;
+                println!("[cornice] {action_past} Arcturus Tweaks.");
             }
             "slo" => {
                 call_daemon_checked("set_slo_enabled", enable, 30)?;
@@ -1037,6 +1140,11 @@ mod tests {
         assert_eq!(normalize_module_name("SLO"), Some("slo"));
         assert_eq!(normalize_module_name("fixdacsleep"), Some("fixdacsleep"));
         assert_eq!(normalize_module_name("cheapdac"), Some("cheapdac"));
+        assert_eq!(
+            normalize_module_name("arcturus-tweaks"),
+            Some("arcturus-tweaks")
+        );
+        assert_eq!(normalize_module_name("arcturus"), Some("arcturus-tweaks"));
         assert_eq!(normalize_module_name("unknown"), None);
     }
 
@@ -1060,5 +1168,7 @@ mod tests {
         assert!(script.contains("ClientComm.GetAllClientLogonInfo#1"));
         assert!(script.contains("dismiss_passtrue_pc_host"));
         assert!(script.contains("Rechargeables"));
+        assert!(script.contains("Arcturus Tweaks"));
+        assert!(script.contains("set_arcturus_tweaks_config"));
     }
 }

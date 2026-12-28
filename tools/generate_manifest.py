@@ -14,6 +14,7 @@ COMPONENT_PATHS = {
     "slo": ["modules/slo/"],
     "fixdacsleep": ["modules/fixdacsleep/"],
     "cheapdac": ["modules/cheapdac/"],
+    "arcturus-tweaks": ["modules/arcturus-tweaks/"],
 }
 
 CORE_EXTRA_FILES = [

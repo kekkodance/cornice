@@ -44,6 +44,13 @@
       "artifact": "cornice-cheapdac.tar.gz",
       "restart": "cheapdac",
       "scope": "user"
+    },
+    "arcturus-tweaks": {
+      "name": "Arcturus Tweaks",
+      "version": "0.1.0",
+      "artifact": "libcornice_arcturus_ui.so",
+      "restart": "arcturus",
+      "scope": "user"
     }
   }
 }

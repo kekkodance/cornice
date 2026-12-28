@@ -4,12 +4,13 @@
 use crate::ipc::{call_daemon, daemon_socket_exists};
 use crate::json::{jstr, obj, Json, JsonParser};
 use crate::state::{
-    configured_repo, create_secure_temp_dir, merged_installed_versions, read_installed_map,
-    trusted_pubkey_path, user_config_dir, user_state_dir, write_atomic_file, write_installed_map,
-    InstalledEntry, InstalledMap,
+    configured_repo, create_secure_temp_dir, merged_installed_versions, module_artifact_path,
+    read_installed_map, trusted_pubkey_path, user_config_dir, user_share_dir, user_state_dir,
+    write_atomic_file, write_installed_map, InstalledEntry, InstalledMap,
 };
 use crate::user_mods::{
-    cheapdac_script_path, passtrue_so_path, rechargeables_so_path, restart_steamvr, systemctl_user,
+    arcturus_ui_so_path, cheapdac_script_path, passtrue_so_path, rechargeables_so_path,
+    restart_steamvr, systemctl_user,
 };
 use std::cmp::Ordering as CmpOrdering;
 use std::collections::{BTreeMap, BTreeSet};
@@ -174,7 +175,7 @@ pub fn is_valid_update_target(target: &str) -> bool {
     }
     if let Some(rest) = target.strip_prefix("batch:") {
         return !rest.is_empty()
-            && target.len() <= 160
+            && target.len() <= 512
             && !target.contains("..")
             && rest.bytes().all(|b| {
                 b.is_ascii_alphanumeric() || matches!(b, b'.' | b'-' | b'_' | b'@' | b',' | b'+')
@@ -1040,6 +1041,9 @@ fn current_enabled_modules() -> BTreeSet<String> {
     if crate::user_mods::read_cheapdac_status().enabled {
         set.insert("cheapdac".to_string());
     }
+    if crate::user_mods::read_arcturus_tweaks_status().enabled {
+        set.insert("arcturus-tweaks".to_string());
+    }
     if daemon_socket_exists() {
         if let Ok(resp) = call_daemon(
             &obj(vec![("op", jstr("get_status"))]),
@@ -1068,14 +1072,74 @@ fn current_enabled_modules() -> BTreeSet<String> {
 
 type CachedCatalog = (ReleaseManifest, bool);
 
+fn merge_catalogs(stable: ReleaseManifest, prerelease: ReleaseManifest) -> (ReleaseManifest, bool) {
+    let mut by_id: BTreeMap<String, ComponentRelease> = BTreeMap::new();
+    let mut order: Vec<String> = Vec::new();
+    for comp in stable.components {
+        order.push(comp.id.clone());
+        by_id.insert(comp.id.clone(), comp);
+    }
+    for comp in prerelease.components {
+        match by_id.get(&comp.id) {
+            None => {
+                order.push(comp.id.clone());
+                by_id.insert(comp.id.clone(), comp);
+            }
+            Some(existing) => {
+                let pre_is_newer = match (
+                    SemVer::parse(&existing.version),
+                    SemVer::parse(&comp.version),
+                ) {
+                    (Some(s), Some(p)) => p > s,
+                    _ => false,
+                };
+                if pre_is_newer {
+                    by_id.insert(comp.id.clone(), comp);
+                }
+            }
+        }
+    }
+    let components: Vec<ComponentRelease> = order
+        .into_iter()
+        .filter_map(|id| by_id.remove(&id))
+        .collect();
+    let any_pre = components
+        .iter()
+        .any(|c| SemVer::parse(&c.version).is_some_and(|v| v.is_prerelease()));
+    (
+        ReleaseManifest {
+            tag: if any_pre { prerelease.tag } else { stable.tag },
+            is_catalog: true,
+            components,
+        },
+        any_pre,
+    )
+}
+
 fn fetch_latest_catalog_into(
     repo: &str,
     include_prereleases: bool,
     pubkey: &Path,
     tmp: &Path,
 ) -> Result<Option<(ReleaseManifest, Option<String>, bool)>, String> {
-    if let Some(catalog) = verify_signed_catalog(repo, include_prereleases, pubkey, tmp)? {
-        return Ok(Some((catalog, None, include_prereleases)));
+    if include_prereleases {
+        let stable_dir = tmp.join("cat-stable");
+        let pre_dir = tmp.join("cat-pre");
+        fs::create_dir_all(&stable_dir).map_err(|e| e.to_string())?;
+        fs::create_dir_all(&pre_dir).map_err(|e| e.to_string())?;
+        let stable = verify_signed_catalog(repo, false, pubkey, &stable_dir)?;
+        let pre = verify_signed_catalog(repo, true, pubkey, &pre_dir)?;
+        match (stable, pre) {
+            (Some(s), Some(p)) => {
+                let (merged, any_pre) = merge_catalogs(s, p);
+                return Ok(Some((merged, None, any_pre)));
+            }
+            (Some(s), None) => return Ok(Some((s, None, false))),
+            (None, Some(p)) => return Ok(Some((p, None, true))),
+            (None, None) => {}
+        }
+    } else if let Some(catalog) = verify_signed_catalog(repo, false, pubkey, tmp)? {
+        return Ok(Some((catalog, None, false)));
     }
     let Some((tag, is_pre)) = resolve_latest_release_tag(repo, include_prereleases)? else {
         return Ok(None);
@@ -1084,9 +1148,219 @@ fn fetch_latest_catalog_into(
     Ok(Some((manifest, Some(sums_text), is_pre)))
 }
 
-fn check_for_update_inner() -> Result<(Option<CachedCatalog>, Option<AvailableUpdate>), String> {
+fn missing_disabled_modules(enabled: &BTreeSet<String>) -> Vec<&'static str> {
+    [
+        "rechargeables",
+        "passtrue",
+        "cheapdac",
+        "arcturus-tweaks",
+        "slo",
+        "fixdacsleep",
+    ]
+    .into_iter()
+    .filter(|id| !enabled.contains(*id) && module_artifact_path(id).is_some_and(|p| !p.is_file()))
+    .collect()
+}
+
+fn install_user_component_files(
+    comp: &ComponentRelease,
+    artifact: &Path,
+    tmp: &Path,
+) -> Result<bool, String> {
+    match comp.id.as_str() {
+        "rechargeables" => {
+            atomic_install_user(artifact, &rechargeables_so_path(), 0o755)?;
+            Ok(true)
+        }
+        "passtrue" => {
+            atomic_install_user(artifact, &passtrue_so_path(), 0o755)?;
+            Ok(true)
+        }
+        "cheapdac" => {
+            let extract = tmp.join("cheapdac-extract");
+            let _ = fs::remove_dir_all(&extract);
+            fs::create_dir_all(&extract).map_err(|e| e.to_string())?;
+            let st = Command::new("tar")
+                .args(["-xzf"])
+                .arg(artifact)
+                .arg("-C")
+                .arg(&extract)
+                .status()
+                .map_err(|e| format!("Failed to extract cheapdac bundle: {e}"))?;
+            if !st.success() {
+                return Err("Failed to extract cornice-cheapdac.tar.gz".into());
+            }
+            atomic_install_user(
+                &extract.join("usb-dac-keepalive.sh"),
+                &cheapdac_script_path(),
+                0o755,
+            )?;
+            Ok(true)
+        }
+        "arcturus-tweaks" => {
+            atomic_install_user(artifact, &arcturus_ui_so_path(), 0o755)?;
+            Ok(true)
+        }
+        _ => Ok(false),
+    }
+}
+
+fn autoinstall_missing_disabled_modules(
+    manifest: &ReleaseManifest,
+    single_sums: Option<&str>,
+    enabled: &BTreeSet<String>,
+    repo: &str,
+    pubkey: &Path,
+    tmp: &Path,
+) -> (bool, bool) {
+    let missing = missing_disabled_modules(enabled);
+    if missing.is_empty() {
+        return (false, false);
+    }
+
+    let mut user_missing: Vec<&ComponentRelease> = Vec::new();
+    let mut root_missing: Vec<&ComponentRelease> = Vec::new();
+    for id in missing {
+        let Some(comp) = manifest.components.iter().find(|c| c.id == id) else {
+            continue;
+        };
+        if matches!(id, "slo" | "fixdacsleep") {
+            root_missing.push(comp);
+        } else {
+            user_missing.push(comp);
+        }
+    }
+    if user_missing.is_empty() && root_missing.is_empty() {
+        return (false, false);
+    }
+    if updater_is_running() == Some(true) {
+        return (false, true);
+    }
+
+    let mut installed_any = false;
+    let mut had_failure = false;
+
+    if !user_missing.is_empty() {
+        let user_installed_path = user_state_dir().join("installed.json");
+        let mut user_installed = read_installed_map(&user_installed_path);
+        let mut verified_tags: BTreeMap<String, (ReleaseManifest, String)> = BTreeMap::new();
+        let mut ledger_dirty = false;
+
+        for (idx, comp) in user_missing.iter().enumerate() {
+            let res: Result<(), String> = (|| {
+                let sums_text = if let Some(s) = single_sums {
+                    s
+                } else {
+                    if !verified_tags.contains_key(&comp.tag) {
+                        let tag_dir = tmp.join(format!("auto-tag-{idx}"));
+                        fs::create_dir_all(&tag_dir).map_err(|e| e.to_string())?;
+                        let verified = verify_release_manifest(repo, &comp.tag, pubkey, &tag_dir)?;
+                        verified_tags.insert(comp.tag.clone(), verified);
+                    }
+                    let (tag_manifest, tag_sums) = &verified_tags[&comp.tag];
+                    let tag_comp = tag_manifest
+                        .components
+                        .iter()
+                        .find(|c| c.id == comp.id)
+                        .ok_or_else(|| {
+                            format!("Release {} does not contain {}.", comp.tag, comp.id)
+                        })?;
+                    if !comp.sha256.is_empty()
+                        && !tag_comp.sha256.eq_ignore_ascii_case(&comp.sha256)
+                    {
+                        return Err(format!(
+                            "SHA-256 mismatch between catalog and {} for {}.",
+                            comp.tag, comp.id
+                        ));
+                    }
+                    tag_sums.as_str()
+                };
+                let dl_dir = tmp.join(format!("auto-dl-{idx}"));
+                fs::create_dir_all(&dl_dir).map_err(|e| e.to_string())?;
+                let artifact = download_and_verify_artifact(
+                    repo,
+                    &comp.tag,
+                    &comp.artifact,
+                    sums_text,
+                    &dl_dir,
+                )?;
+                if install_user_component_files(comp, &artifact, &dl_dir)? {
+                    user_installed.insert(
+                        comp.id.clone(),
+                        InstalledEntry {
+                            version: comp.version.clone(),
+                            sha256: comp.sha256.clone(),
+                            pc_companion_version: comp.pc_companion_version.clone(),
+                        },
+                    );
+                    ledger_dirty = true;
+                    installed_any = true;
+                }
+                Ok(())
+            })();
+            if let Err(e) = res {
+                eprintln!(
+                    "[cornice-updater] auto-install of missing disabled module {} failed: {e}",
+                    comp.id
+                );
+                had_failure = true;
+            }
+        }
+        if ledger_dirty {
+            if let Err(e) = write_installed_map(&user_installed_path, &user_installed) {
+                eprintln!("[cornice-updater] failed to save user installed ledger after auto-install: {e}");
+                had_failure = true;
+            }
+        }
+    }
+
+    if !root_missing.is_empty() {
+        if daemon_socket_exists() {
+            let items_json: Vec<Json> = root_missing
+                .iter()
+                .map(|c| {
+                    obj(vec![
+                        ("id", jstr(&c.id)),
+                        ("tag", jstr(&c.tag)),
+                        ("sha256", jstr(&c.sha256)),
+                    ])
+                })
+                .collect();
+            match call_daemon(
+                &obj(vec![
+                    ("op", jstr("apply_root_update")),
+                    ("items", Json::Arr(items_json)),
+                ]),
+                Duration::from_secs(300),
+            ) {
+                Ok(resp) if resp.get("ok").and_then(Json::as_bool) == Some(true) => {
+                    installed_any = true;
+                }
+                Ok(resp) => {
+                    let err = resp
+                        .get("error")
+                        .and_then(Json::as_str)
+                        .unwrap_or("root auto-install failed");
+                    eprintln!("[cornice-updater] auto-install of missing disabled root modules failed: {err}");
+                    had_failure = true;
+                }
+                Err(e) => {
+                    eprintln!("[cornice-updater] auto-install of missing disabled root modules failed: {e}");
+                    had_failure = true;
+                }
+            }
+        } else {
+            had_failure = true;
+        }
+    }
+
+    (installed_any, had_failure)
+}
+
+fn check_for_update_inner() -> Result<(Option<CachedCatalog>, Option<AvailableUpdate>, bool), String>
+{
     if env::var("CORNICE_NO_UPDATE_CHECK").as_deref() == Ok("1") {
-        return Ok((None, None));
+        return Ok((None, None, false));
     }
     if let Ok(test_tag) = env::var("CORNICE_TEST_UPDATE") {
         let trimmed = test_tag.trim();
@@ -1107,6 +1381,7 @@ fn check_for_update_inner() -> Result<(Option<CachedCatalog>, Option<AvailableUp
                     "passtrue" => "PassTrue",
                     "fixdacsleep" => "Fix DAC Sleep",
                     "cheapdac" => "I Have a Cheap DAC",
+                    "arcturus-tweaks" => "Arcturus Tweaks",
                     _ => "Cornice Core",
                 }
                 .to_string(),
@@ -1117,6 +1392,7 @@ fn check_for_update_inner() -> Result<(Option<CachedCatalog>, Option<AvailableUp
                     "slo" => "slo",
                     "fixdacsleep" => "dsp_service",
                     "cheapdac" => "cheapdac",
+                    "arcturus-tweaks" => "arcturus",
                     "rechargeables" | "passtrue" => "steamvr",
                     _ => "ui",
                 }
@@ -1141,6 +1417,7 @@ fn check_for_update_inner() -> Result<(Option<CachedCatalog>, Option<AvailableUp
                     affects_enabled: true,
                     passtrue_pc_bumped: None,
                 }),
+                false,
             ));
         }
     }
@@ -1152,15 +1429,31 @@ fn check_for_update_inner() -> Result<(Option<CachedCatalog>, Option<AvailableUp
     };
     let tmp = create_secure_temp_dir(&env::temp_dir(), "cornice-check")?;
     let res = fetch_latest_catalog_into(&repo, current_core.is_prerelease(), &pubkey, &tmp);
-    let _ = fs::remove_dir_all(&tmp);
-    let Some((manifest, _, is_pre)) = res? else {
-        return Ok((None, None));
+    let Some((manifest, single_sums, is_pre)) = (match res {
+        Ok(v) => v,
+        Err(e) => {
+            let _ = fs::remove_dir_all(&tmp);
+            return Err(e);
+        }
+    }) else {
+        let _ = fs::remove_dir_all(&tmp);
+        return Ok((None, None, false));
     };
 
-    let installed = merged_installed_versions();
     let enabled = current_enabled_modules();
+    let (_, auto_failed) = autoinstall_missing_disabled_modules(
+        &manifest,
+        single_sums.as_deref(),
+        &enabled,
+        &repo,
+        &pubkey,
+        &tmp,
+    );
+    let _ = fs::remove_dir_all(&tmp);
+
+    let installed = merged_installed_versions();
     let upd = compute_component_delta(&manifest, &installed, &enabled, is_pre, false);
-    Ok((Some((manifest, is_pre)), upd))
+    Ok((Some((manifest, is_pre)), upd, auto_failed))
 }
 
 pub fn check_for_update() -> Result<Option<AvailableUpdate>, String> {
@@ -1177,7 +1470,13 @@ pub fn spawn_update_checker(state: Arc<SharedUpdateState>) {
             .map(|s| !s.trim().is_empty())
             .unwrap_or(false);
         if !is_test {
-            state.wait_or_trigger(UPDATE_INITIAL_DELAY, &mut seen_seq);
+            let initial_delay = if !missing_disabled_modules(&current_enabled_modules()).is_empty()
+            {
+                Duration::from_secs(2)
+            } else {
+                UPDATE_INITIAL_DELAY
+            };
+            state.wait_or_trigger(initial_delay, &mut seen_seq);
         }
         let mut retry_delay = UPDATE_RETRY_DELAY;
         loop {
@@ -1185,15 +1484,21 @@ pub fn spawn_update_checker(state: Arc<SharedUpdateState>) {
                 *g = true;
             }
             let (result, delay) = match check_for_update_inner() {
-                Ok((cat, upd)) => {
+                Ok((cat, upd, auto_failed)) => {
                     if let Ok(mut g) = state.catalog.lock() {
                         *g = cat;
                     }
                     if let Ok(mut g) = state.available.lock() {
                         *g = upd;
                     }
-                    retry_delay = UPDATE_RETRY_DELAY;
-                    (Ok(()), UPDATE_CHECK_INTERVAL)
+                    if auto_failed {
+                        let delay = retry_delay;
+                        retry_delay = (retry_delay * 2).min(UPDATE_RETRY_MAX_DELAY);
+                        (Ok(()), delay)
+                    } else {
+                        retry_delay = UPDATE_RETRY_DELAY;
+                        (Ok(()), UPDATE_CHECK_INTERVAL)
+                    }
                 }
                 Err(e) => {
                     let delay = retry_delay;
@@ -1471,6 +1776,16 @@ pub fn run_update_worker(target: &str) -> Result<(), String> {
             }
             if resp.get("coreUpdated").and_then(Json::as_bool) == Some(true) {
                 need_ui_restart = true;
+                for script_name in ["status.sh", "uninstall.sh"] {
+                    let sys_script = Path::new("/var/lib/cornice").join(script_name);
+                    if sys_script.is_file() {
+                        let _ = atomic_install_user(
+                            &sys_script,
+                            &user_share_dir().join(script_name),
+                            0o755,
+                        );
+                    }
+                }
             }
         }
 
@@ -1486,40 +1801,22 @@ pub fn run_update_worker(target: &str) -> Result<(), String> {
                 )
                 .write()?;
 
+                let installed_ok = install_user_component_files(comp, &artifact, &tmp)?;
+                if !installed_ok {
+                    continue;
+                }
                 match comp.id.as_str() {
-                    "rechargeables" => {
-                        atomic_install_user(&artifact, &rechargeables_so_path(), 0o755)?;
-                        if enabled.contains("rechargeables") {
-                            need_steamvr_restart = true;
-                        }
+                    "rechargeables" if enabled.contains("rechargeables") => {
+                        need_steamvr_restart = true;
                     }
-                    "passtrue" => {
-                        atomic_install_user(&artifact, &passtrue_so_path(), 0o755)?;
-                        if enabled.contains("passtrue") {
-                            need_steamvr_restart = true;
-                        }
+                    "passtrue" if enabled.contains("passtrue") => {
+                        need_steamvr_restart = true;
                     }
-                    "cheapdac" => {
-                        let extract = tmp.join("cheapdac-extract");
-                        fs::create_dir_all(&extract).map_err(|e| e.to_string())?;
-                        let st = Command::new("tar")
-                            .args(["-xzf"])
-                            .arg(&artifact)
-                            .arg("-C")
-                            .arg(&extract)
-                            .status()
-                            .map_err(|e| format!("Failed to extract cheapdac bundle: {e}"))?;
-                        if !st.success() {
-                            return Err("Failed to extract cornice-cheapdac.tar.gz".into());
-                        }
-                        atomic_install_user(
-                            &extract.join("usb-dac-keepalive.sh"),
-                            &cheapdac_script_path(),
-                            0o755,
-                        )?;
-                        if enabled.contains("cheapdac") {
-                            let _ = systemctl_user(&["restart", "cornice-cheapdac.service"]);
-                        }
+                    "cheapdac" if enabled.contains("cheapdac") => {
+                        let _ = systemctl_user(&["restart", "cornice-cheapdac.service"]);
+                    }
+                    "arcturus-tweaks" if enabled.contains("arcturus-tweaks") => {
+                        let _ = systemctl_user(&["try-restart", "arcturus-camera-control.service"]);
                     }
                     _ => {}
                 }
@@ -1747,6 +2044,53 @@ mod tests {
         assert_eq!(core_only.tag, "v0.2.1");
         assert!(core_only.affects_enabled);
         assert_eq!(core_only.restarts, vec!["ui".to_string()]);
+    }
+
+    #[test]
+    fn test_merge_catalogs_prerelease_graduates_to_stable() {
+        let sha_a = "a".repeat(64);
+        let sha_b = "b".repeat(64);
+        let stable_json = format!(
+            r#"{{
+            "schema": 2,
+            "repo": "kekkodance/cornice",
+            "channel": "stable",
+            "components": {{
+                "core": {{"name":"Cornice Core","version":"0.2.0","tag":"v0.2.0","artifact":"cornice","sha256":"{sha_a}","restart":"ui","scope":"core"}},
+                "slo": {{"name":"Single-Link Operation","version":"0.1.2","tag":"slo-v0.1.2","artifact":"cornice-slo.tar.gz","sha256":"{sha_a}","restart":"slo","scope":"root"}}
+            }}
+        }}"#
+        );
+        let pre_json = format!(
+            r#"{{
+            "schema": 2,
+            "repo": "kekkodance/cornice",
+            "channel": "prerelease",
+            "components": {{
+                "core": {{"name":"Cornice Core","version":"0.2.0-rc.1","tag":"v0.2.0-rc.1","artifact":"cornice","sha256":"{sha_b}","restart":"ui","scope":"core"}},
+                "slo": {{"name":"Single-Link Operation","version":"0.1.3-rc.1","tag":"slo-v0.1.3-rc.1","artifact":"cornice-slo.tar.gz","sha256":"{sha_b}","restart":"slo","scope":"root"}}
+            }}
+        }}"#
+        );
+        let stable =
+            ReleaseManifest::parse_catalog(&stable_json, "kekkodance/cornice", "stable").unwrap();
+        let pre =
+            ReleaseManifest::parse_catalog(&pre_json, "kekkodance/cornice", "prerelease").unwrap();
+        let (merged, any_pre) = merge_catalogs(stable, pre);
+        assert!(any_pre);
+        let core = merged.components.iter().find(|c| c.id == "core").unwrap();
+        let slo = merged.components.iter().find(|c| c.id == "slo").unwrap();
+        assert_eq!(core.version, "0.2.0");
+        assert_eq!(core.tag, "v0.2.0");
+        assert_eq!(slo.version, "0.1.3-rc.1");
+        assert_eq!(slo.tag, "slo-v0.1.3-rc.1");
+    }
+
+    #[test]
+    fn test_long_batch_target_allowed() {
+        let target = "batch:arcturus-tweaks@0.10.1-rc.10,cheapdac@0.10.1-rc.10,core@0.10.1-rc.10,fixdacsleep@0.10.1-rc.10,passtrue@0.10.1-rc.10,rechargeables@0.10.1-rc.10,slo@0.10.1-rc.10";
+        assert!(target.len() > 160);
+        assert!(is_valid_update_target(target));
     }
 
     #[test]

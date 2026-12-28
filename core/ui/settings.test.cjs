@@ -16,9 +16,11 @@ assert.ok(start > 0 && end > start);
 
 function settings() {
   const modules = {};
-  for (const id of ["rechargeables", "passtrue", "slo", "fixdacsleep", "cheapdac"]) {
+  for (const id of ["rechargeables", "passtrue", "slo", "fixdacsleep", "cheapdac", "arcturus-tweaks"]) {
     modules[id] = { installed: true, enabled: true, active: true };
   }
+  modules["arcturus-tweaks"].appInstalled = true;
+  modules["arcturus-tweaks"].loadedInCc = true;
   const state = { modules, update: {}, rootHelperAvailable: true, pendingSteamvrRestart: true };
   const controls = {
     Section: "section", Field: "field", ButtonItem: "action", ButtonControl: "button",
@@ -74,7 +76,7 @@ test("each mod has independent Advanced and switch actions, with focus restored 
   const [info, mods] = ui.sections();
   assert.equal(info.label, "Info");
   assert.equal(mods.label, "Mods");
-  assert.equal(mods.children.length, 5);
+  assert.equal(mods.children.length, 6);
   for (const row of mods.children) {
     const [button, toggle] = row.children[0].children;
     assert.equal(button.children[0], "Advanced");
@@ -92,7 +94,7 @@ test("each mod has independent Advanced and switch actions, with focus restored 
     assert.equal(ui.actions.at(-1).action, "set_" + row.key + "_enabled");
     assert.equal(ui.actions.at(-1).enabled, false);
   }
-  assert.equal(ui.actions.length, 5);
+  assert.equal(ui.actions.length, 6);
   assert.equal(ui.dialogs.length, 0);
 });
 
@@ -146,7 +148,7 @@ test("version and update button share a row with accurate check feedback", () =>
   assert.equal(row().label, "Version v0.1.0");
   ui.state.corniceVersion = "1.2.3";
   assert.equal(row().label, "Version v1.2.3");
-  assert.equal(row().description, "5 of 5 mods enabled");
+  assert.equal(row().description, "6 of 6 mods enabled");
   assert.equal(row().children[0], "Check for Updates");
   row().onClick();
   assert.equal(ui.actions[0].action, "check_updates");
@@ -178,6 +180,24 @@ test("version and update button share a row with accurate check feedback", () =>
   };
   assert.equal(row().children[0], "Check for Updates");
   assert.match(row().description, /Up to date/);
+});
+
+test("arcturus tweaks advanced hides dependent controls when feature toggles are off", () => {
+  const ui = settings();
+  const row = ui.sections()[1].children.find(r => r.key === "arcturus-tweaks");
+  row.children[0].children[0].onClick();
+  const keys = () => ui.sections()[1].children.map(c => c.key);
+  assert.ok(keys().includes("arcturus-wb-mode"));
+  assert.ok(keys().includes("arcturus-reset"));
+  assert.ok(keys().includes("arcturus-notif-pct"));
+
+  ui.state.modules["arcturus-tweaks"].wbEnabled = false;
+  assert.ok(!keys().includes("arcturus-wb-mode"));
+  assert.ok(!keys().includes("arcturus-reset"));
+  assert.ok(keys().includes("arcturus-notif-pct"));
+
+  ui.state.modules["arcturus-tweaks"].notifSizeEnabled = false;
+  assert.ok(!keys().includes("arcturus-notif-pct"));
 });
 
 test("unavailable services disable only the affected switches", () => {
@@ -221,7 +241,7 @@ test("all developer settings scenarios render and exit without changing the live
   for (const option of find("scene").rgOptions) {
     find("scene").onChange(option);
     find("settings").onClick();
-    assert.equal(ui.sections().find(s => s.label === "Mods").children.length, 5);
+    assert.equal(ui.sections().find(s => s.label === "Mods").children.length, 6);
     find("exit").onClick();
   }
   assert.equal(JSON.stringify(ui.state), live);
@@ -280,6 +300,25 @@ test("old and new Controller rows preserve sample chemistry without changing the
   assert.equal(find("chemistry").selectedOption, "nimh");
   assert.equal(ui.state.modules.rechargeables.chemistry, "alkaline");
   assert.deepEqual(ui.actions, []);
+});
+
+test("new-module notification uses module logo for single mod and core logo for multiple", () => {
+  const code = source.slice(
+    source.indexOf("  const NEW_MODULE_META"),
+    source.indexOf("  window.__corniceUpdateState")
+  );
+  const newModulesNotice = vm.runInNewContext(code + "\nnewModulesNotice", {});
+  const single = newModulesNotice(["arcturus-tweaks"], false);
+  assert.equal(single.moduleId, "arcturus-tweaks");
+  assert.equal(single.title, "New Mod: Arcturus Tweaks");
+  assert.equal(single.ackKey, "new-modules:arcturus-tweaks");
+  assert.equal(single.kind, "new-modules");
+
+  const multi = newModulesNotice(["arcturus-tweaks", "cheapdac"], false);
+  assert.equal(multi.moduleId, "core");
+  assert.equal(multi.title, "New Mods Available");
+  assert.equal(multi.ackKey, "new-modules:arcturus-tweaks,cheapdac");
+  assert.match(multi.shortBody, /Arcturus Tweaks and I Have a Cheap DAC/);
 });
 
 test("clearing a test toast leaves real update and mod tray entries alone", () => {

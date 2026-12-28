@@ -53,8 +53,9 @@
             try {
                 Invoke-WebRequest -UseBasicParsing -Uri "$catBase/$catFile" -OutFile "$tmp\$catFile"
                 $catStatus = 200
-            } catch [System.Net.WebException] {
-                if ($_.Exception.Response -and [int]$_.Exception.Response.StatusCode -eq 404) {
+            } catch {
+                $resp = $_.Exception.Response
+                if ($resp -and [int]$resp.StatusCode -eq 404) {
                     $catStatus = 404
                 } else {
                     throw

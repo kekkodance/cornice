@@ -1,5 +1,5 @@
 #!/bin/sh
-# Cornice status check across Core and all 5 Steam Frame mods.
+# Cornice status check across Core and all 6 Steam Frame mods.
 set -u
 
 USER_SHARE="${XDG_DATA_HOME:-${HOME}/.local/share}/cornice"
@@ -9,6 +9,20 @@ SYSTEMD_USER_DIR="${XDG_CONFIG_HOME:-${HOME}/.config}/systemd/user"
 svc_state() {
     out="$("$@" 2>/dev/null | head -n 1 || true)"
     printf '%s' "${out:-unknown}"
+}
+
+find_pid_by_exe() {
+    target="$1"
+    for p in /proc/[0-9]*; do
+        exe="$(readlink "$p/exe" 2>/dev/null || true)"
+        case "$exe" in
+            *"/$target"|*"/$target (deleted)")
+                printf '%s' "${p#/proc/}"
+                return 0
+                ;;
+        esac
+    done
+    return 1
 }
 
 printf '=== Cornice Status (%s) ===\n' "$(date '+%Y-%m-%d %H:%M:%S')"
@@ -27,8 +41,13 @@ printf 'corniced.sock: enabled=%s active=%s socket=%s\n' \
     "$([ -S /run/cornice/control.sock ] && echo present || echo missing)"
 
 printf '\n--- 1. Rechargeables ---\n'
-RECH_DROPIN="${SYSTEMD_USER_DIR}/steamvr.service.d/zz-cornice-rechargeables.conf"
-printf 'Enabled      : %s\n' "$([ -f "$RECH_DROPIN" ] && echo yes || echo no)"
+STEAMVR_DROPIN="${SYSTEMD_USER_DIR}/steamvr.service.d/zz-cornice-steamvr.conf"
+RECH_DROPIN_LEGACY="${SYSTEMD_USER_DIR}/steamvr.service.d/zz-cornice-rechargeables.conf"
+RECH_ENABLED=no
+if grep -Fq 'libframe_rechargeables.so' "$STEAMVR_DROPIN" 2>/dev/null || [ -f "$RECH_DROPIN_LEGACY" ]; then
+    RECH_ENABLED=yes
+fi
+printf 'Enabled      : %s\n' "$RECH_ENABLED"
 printf 'Chemistry    : %s\n' "$(cat "${USER_CONFIG}/rechargeables/chemistry" 2>/dev/null || echo 'nimh (default)')"
 VR_PID="$(pgrep -x vrserver | head -n1 || true)"
 if [ -n "$VR_PID" ] && grep -q 'libframe_rechargeables\.so' "/proc/${VR_PID}/maps" 2>/dev/null; then
@@ -80,3 +99,33 @@ printf 'Service      : enabled=%s active=%s\n' \
     "$(svc_state systemctl --user is-enabled cornice-cheapdac.service)" \
     "$(svc_state systemctl --user is-active cornice-cheapdac.service)"
 printf 'Tone PCM     : %s\n' "$([ -f "${USER_SHARE}/cheapdac/tone_21khz_m48db.raw" ] && echo present || echo 'not generated yet')"
+
+printf '\n--- 6. Arcturus Tweaks ---\n'
+ARCTURUS_DROPIN="${SYSTEMD_USER_DIR}/arcturus-camera-control.service.d/zz-cornice-arcturus.conf"
+ARCTURUS_ENABLED=no
+if [ -f "$ARCTURUS_DROPIN" ]; then
+    ARCTURUS_ENABLED=yes
+fi
+printf 'Enabled      : %s\n' "$ARCTURUS_ENABLED"
+ARCTURUS_APP=no
+if [ -x "${HOME}/.local/share/Steam/steamapps/common/ArcturusVisionCamera/camera-control/CameraControl" ] || \
+   [ -f "${SYSTEMD_USER_DIR}/arcturus-camera-control.service" ] || \
+   [ "$(svc_state systemctl --user show -p LoadState --value arcturus-camera-control.service)" = loaded ]; then
+    ARCTURUS_APP=yes
+fi
+printf 'App installed: %s\n' "$ARCTURUS_APP"
+CC_PID="$(find_pid_by_exe CameraControl || find_pid_by_exe CameraSwitch || true)"
+if [ -n "$CC_PID" ] && grep -q 'libcornice_arcturus_ui\.so' "/proc/${CC_PID}/maps" 2>/dev/null; then
+    printf 'CameraControl: RUNNING (PID %s) - LOADED\n' "$CC_PID"
+else
+    printf 'CameraControl: %s\n' "$([ -n "$CC_PID" ] && echo "RUNNING (PID $CC_PID) - not loaded" || echo 'not running')"
+fi
+if [ -f "${USER_CONFIG}/arcturus-tweaks.conf" ]; then
+    printf 'Config       :\n'
+    sed 's/^/  /' "${USER_CONFIG}/arcturus-tweaks.conf"
+fi
+WB_FILE="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/cornice-arcturus-wb"
+if [ -f "$WB_FILE" ]; then
+    printf 'White balance:\n'
+    sed 's/^/  /' "$WB_FILE"
+fi

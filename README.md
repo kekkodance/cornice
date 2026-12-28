@@ -7,7 +7,7 @@ Mod manager and SteamOS Settings panel for Steam Frame.
 
 <img src="assets/cornice-settings.png" width="1078" alt="Cornice in SteamOS Settings" />
 
-Cornice combines `frame-rechargeables`, `frame-SLO`, `frame-fixDACsleep`, and `frame-passtrue` into one installable package with a native **Settings -> Cornice** section, per-component signed updates, and native SteamOS update notifications.
+Cornice combines `frame-rechargeables`, `frame-SLO`, `frame-fixDACsleep`, `frame-passtrue`, and Arcturus Tweaks into one installable package with a native **Settings -> Cornice** section, per-component signed updates, and native SteamOS update notifications.
 
 - **All mods in one place**: toggle each mod and change its settings directly at the bottom of the SteamOS Settings. 
 - **Per-component updates**: Ed25519-signed releases track each component on its own, so updating Single-Link Operation (for example) only restarts the Wi-Fi watcher without touching SteamVR.
@@ -44,6 +44,10 @@ Cornice combines `frame-rechargeables`, `frame-SLO`, `frame-fixDACsleep`, and `f
       <td align="center" nowrap><a href="https://github.com/kekkodance/frame-fixDACsleep"><img src="assets/modules/cheapdac.svg" width="56" height="56" alt="I Have a Cheap DAC" /></a><br /><strong><a href="https://github.com/kekkodance/frame-fixDACsleep">I Have a Cheap DAC</a></strong></td>
       <td>Plays an inaudible <code>21 kHz</code> (<code>-48 dBFS</code>) ultrasonic PipeWire keep-alive tone so USB DACs do not auto-mute between sounds.</td>
     </tr>
+    <tr>
+      <td align="center" nowrap><img src="assets/modules/arcturus-tweaks.svg" width="56" height="56" alt="Arcturus Tweaks" /><br /><strong>Arcturus Tweaks</strong></td>
+      <td>Adds white balance controls (Auto, Tamed, and Manual Kelvin lock), a VR notification size slider, and a live Holiday Mode front LED preview directly inside the Arcturus Vision Camera app. <em>(Not affiliated with Arcturus Vision.)</em></td>
+    </tr>
   </tbody>
 </table>
 
@@ -75,7 +79,7 @@ If SteamUI is broken or you prefer Konsole:
 ```sh
 cornice update          # check and install component updates
 cornice update v0.2.0   # install a specific release tag
-cornice enable <mod>    # enable one or more mods (rechargeables, passtrue, slo, fixdacsleep, cheapdac)
+cornice enable <mod>    # enable one or more mods (rechargeables, passtrue, slo, fixdacsleep, cheapdac, arcturus-tweaks)
 cornice disable <mod>   # disable one or more mods
 cornice status          # show status across all mods
 cornice version         # print installed Cornice version

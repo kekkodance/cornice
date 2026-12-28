@@ -52,7 +52,7 @@ def main(argv: list[str]) -> None:
     parser.add_argument(
         "--component",
         default="all",
-        help="Component to bump (core, rechargeables, passtrue, slo, fixdacsleep, cheapdac, or all)",
+        help="Component to bump (core, rechargeables, passtrue, slo, fixdacsleep, cheapdac, arcturus-tweaks, or all)",
     )
     args = parser.parse_args(argv)
     set_release_version(args.version, component=args.component)

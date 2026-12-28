@@ -3,7 +3,7 @@
 #[cfg(not(unix))]
 use crate::cdp::next_nonce_bytes;
 use crate::json::{jopt_str, jstr, obj, Json, JsonParser};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::env;
 use std::fs;
 #[cfg(unix)]
@@ -12,6 +12,8 @@ use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 
 pub const DEFAULT_REPO: &str = "kekkodance/cornice";
+const EMBEDDED_STATUS_SH: &str = include_str!("../../status.sh");
+const EMBEDDED_UNINSTALL_SH: &str = include_str!("../../uninstall.sh");
 #[cfg(unix)]
 pub const SYSTEM_LIB_DIR: &str = "/var/lib/cornice";
 #[cfg(unix)]
@@ -471,6 +473,142 @@ pub fn default_bundled_versions() -> InstalledMap {
     map
 }
 
+pub const ALL_MODULE_IDS: [&str; 6] = [
+    "rechargeables",
+    "passtrue",
+    "slo",
+    "fixdacsleep",
+    "cheapdac",
+    "arcturus-tweaks",
+];
+
+pub fn module_artifact_path(id: &str) -> Option<PathBuf> {
+    match id {
+        "rechargeables" => {
+            Some(user_share_dir().join("modules/rechargeables/libframe_rechargeables.so"))
+        }
+        "passtrue" => Some(user_share_dir().join("modules/passtrue/libVkLayer_frame_passtrue.so")),
+        "cheapdac" => Some(user_share_dir().join("modules/cheapdac/usb-dac-keepalive.sh")),
+        "arcturus-tweaks" => {
+            Some(user_share_dir().join("modules/arcturus-tweaks/libcornice_arcturus_ui.so"))
+        }
+        "slo" => Some(PathBuf::from("/var/lib/cornice/modules/slo/frame-slo.sh")),
+        "fixdacsleep" => Some(PathBuf::from(
+            "/var/lib/cornice/modules/fixdacsleep/libtypec_unbind_guard.so",
+        )),
+        _ => None,
+    }
+}
+
+pub fn known_modules_path() -> PathBuf {
+    user_state_dir().join("known-modules")
+}
+
+pub fn read_known_modules() -> Option<BTreeSet<String>> {
+    let text = fs::read_to_string(known_modules_path()).ok()?;
+    let mut set = BTreeSet::new();
+    for line in text.lines() {
+        let trimmed = line.trim();
+        if ALL_MODULE_IDS.contains(&trimmed) {
+            set.insert(trimmed.to_string());
+        }
+    }
+    Some(set)
+}
+
+pub fn write_known_modules(mods: &BTreeSet<String>) -> io::Result<()> {
+    let mut body = String::new();
+    for id in ALL_MODULE_IDS {
+        if mods.contains(id) {
+            body.push_str(id);
+            body.push('\n');
+        }
+    }
+    write_atomic_file(&known_modules_path(), ".known-modules.tmp", &body)
+}
+
+pub fn ensure_known_modules_initialized() {
+    if known_modules_path().is_file() {
+        return;
+    }
+    let mut present = BTreeSet::new();
+    for id in ALL_MODULE_IDS {
+        if module_artifact_path(id).is_some_and(|p| p.is_file()) {
+            present.insert(id.to_string());
+        }
+    }
+    let _ = write_known_modules(&present);
+}
+
+pub fn mark_modules_known(ids: &[&str]) -> io::Result<()> {
+    let mut known = read_known_modules().unwrap_or_default();
+    let mut changed = false;
+    for id in ids {
+        let trimmed = id.trim();
+        if ALL_MODULE_IDS.contains(&trimmed) && known.insert(trimmed.to_string()) {
+            changed = true;
+        }
+    }
+    if changed {
+        write_known_modules(&known)?;
+    }
+    Ok(())
+}
+
+pub fn compute_new_modules(
+    known: &BTreeSet<String>,
+    installed: &BTreeSet<String>,
+    enabled: &BTreeSet<String>,
+) -> Vec<String> {
+    ALL_MODULE_IDS
+        .iter()
+        .filter(|id| installed.contains(**id) && !known.contains(**id) && !enabled.contains(**id))
+        .map(|id| (*id).to_string())
+        .collect()
+}
+
+pub fn prune_missing_installed_with<F>(map: &mut InstalledMap, is_present: F)
+where
+    F: Fn(&str) -> bool,
+{
+    for id in ALL_MODULE_IDS {
+        if !is_present(id) {
+            map.remove(id);
+        }
+    }
+}
+
+pub fn sync_embedded_scripts_in(dir: &Path) {
+    if !dir.is_dir() {
+        return;
+    }
+    for (name, content) in [
+        ("status.sh", EMBEDDED_STATUS_SH),
+        ("uninstall.sh", EMBEDDED_UNINSTALL_SH),
+    ] {
+        let dst = dir.join(name);
+        if fs::read(&dst).ok().as_deref() == Some(content.as_bytes()) {
+            continue;
+        }
+        let Ok(suffix) = random_hex_16() else {
+            continue;
+        };
+        let tmp = dir.join(format!(".{name}.{suffix}"));
+        if fs::write(&tmp, content.as_bytes()).is_err() {
+            let _ = fs::remove_file(&tmp);
+            continue;
+        }
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let _ = fs::set_permissions(&tmp, fs::Permissions::from_mode(0o755));
+        }
+        if fs::rename(&tmp, &dst).is_err() {
+            let _ = fs::remove_file(&tmp);
+        }
+    }
+}
+
 pub fn merged_installed_versions() -> InstalledMap {
     let mut map = default_bundled_versions();
     for (k, v) in read_installed_map(Path::new(SYSTEM_INSTALLED_FILE)) {
@@ -479,10 +617,16 @@ pub fn merged_installed_versions() -> InstalledMap {
     for (k, v) in read_installed_map(&user_state_dir().join("installed.json")) {
         // Older installers also wrote a user copy of core. A root update
         // changes only the system ledger, so that copy must never shadow it.
-        if matches!(k.as_str(), "rechargeables" | "passtrue" | "cheapdac") {
+        if matches!(
+            k.as_str(),
+            "rechargeables" | "passtrue" | "cheapdac" | "arcturus-tweaks"
+        ) {
             map.insert(k, v);
         }
     }
+    prune_missing_installed_with(&mut map, |id| {
+        module_artifact_path(id).is_none_or(|p| p.is_file())
+    });
     map
 }
 
@@ -586,6 +730,79 @@ impl CheapDacStatus {
             ("active", Json::Bool(self.active)),
             ("toneReady", Json::Bool(self.tone_ready)),
             ("usbSink", jopt_str(self.usb_sink.as_deref())),
+            ("version", jstr(&self.version)),
+        ])
+    }
+}
+
+#[derive(Debug, Clone)]
+pub struct ArcturusTweaksConfig {
+    pub wb_enabled: bool,
+    pub led_preview_enabled: bool,
+    pub wb_mode: String,
+    pub wb_kelvin: i32,
+    pub wb_tamed_min: i32,
+    pub wb_tamed_max: i32,
+    pub notif_size_enabled: bool,
+    pub notif_size_pct: i32,
+}
+
+impl Default for ArcturusTweaksConfig {
+    fn default() -> Self {
+        Self {
+            wb_enabled: true,
+            led_preview_enabled: true,
+            wb_mode: "auto".to_string(),
+            wb_kelvin: 4500,
+            wb_tamed_min: 3500,
+            wb_tamed_max: 5500,
+            notif_size_enabled: true,
+            notif_size_pct: 100,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct ArcturusTweaksStatus {
+    pub installed: bool,
+    pub app_installed: bool,
+    pub enabled: bool,
+    pub loaded_in_cc: bool,
+    pub wb_enabled: bool,
+    pub led_preview_enabled: bool,
+    pub wb_mode: String,
+    pub wb_kelvin: i32,
+    pub wb_tamed_min: i32,
+    pub wb_tamed_max: i32,
+    pub notif_size_enabled: bool,
+    pub notif_size_pct: i32,
+    pub live_cct_k: Option<i32>,
+    pub version: String,
+}
+
+impl ArcturusTweaksStatus {
+    pub fn to_json(&self) -> Json {
+        let live_json = match self.live_cct_k {
+            Some(v) if v > 0 => Json::Uint(v as u64),
+            _ => Json::Null,
+        };
+        obj(vec![
+            ("installed", Json::Bool(self.installed)),
+            ("appInstalled", Json::Bool(self.app_installed)),
+            ("enabled", Json::Bool(self.enabled)),
+            ("loadedInCc", Json::Bool(self.loaded_in_cc)),
+            ("wbEnabled", Json::Bool(self.wb_enabled)),
+            ("ledPreviewEnabled", Json::Bool(self.led_preview_enabled)),
+            ("wbMode", jstr(&self.wb_mode)),
+            ("wbKelvin", Json::Uint(self.wb_kelvin.max(0) as u64)),
+            ("wbTamedMin", Json::Uint(self.wb_tamed_min.max(0) as u64)),
+            ("wbTamedMax", Json::Uint(self.wb_tamed_max.max(0) as u64)),
+            ("notifSizeEnabled", Json::Bool(self.notif_size_enabled)),
+            (
+                "notifSizePct",
+                Json::Uint(self.notif_size_pct.max(0) as u64),
+            ),
+            ("liveCctK", live_json),
             ("version", jstr(&self.version)),
         ])
     }
@@ -766,5 +983,50 @@ mod tests {
         assert!(map.contains_key("slo"));
         assert!(map.contains_key("fixdacsleep"));
         assert!(map.contains_key("cheapdac"));
+        assert!(map.contains_key("arcturus-tweaks"));
+    }
+
+    #[test]
+    fn test_prune_missing_installed() {
+        let mut map = default_bundled_versions();
+        prune_missing_installed_with(&mut map, |id| id != "arcturus-tweaks" && id != "slo");
+        assert!(map.contains_key("core"));
+        assert!(map.contains_key("rechargeables"));
+        assert!(!map.contains_key("arcturus-tweaks"));
+        assert!(!map.contains_key("slo"));
+    }
+
+    #[test]
+    fn test_new_modules_detection() {
+        let known: BTreeSet<String> = [
+            "rechargeables",
+            "passtrue",
+            "slo",
+            "fixdacsleep",
+            "cheapdac",
+        ]
+        .into_iter()
+        .map(str::to_owned)
+        .collect();
+        let mut installed = known.clone();
+        installed.insert("arcturus-tweaks".into());
+        let mut enabled = BTreeSet::new();
+        enabled.insert("rechargeables".into());
+
+        // Newly installed disabled module triggers notification
+        assert_eq!(
+            compute_new_modules(&known, &installed, &enabled),
+            vec!["arcturus-tweaks".to_string()]
+        );
+
+        // Once user enables it, no new-module notification is needed
+        enabled.insert("arcturus-tweaks".into());
+        assert!(compute_new_modules(&known, &installed, &enabled).is_empty());
+
+        // Once recorded as known, no repeat notification even if disabled
+        enabled.remove("arcturus-tweaks");
+        let mut known_after = known.clone();
+        known_after.insert("arcturus-tweaks".into());
+        assert!(compute_new_modules(&known_after, &installed, &enabled).is_empty());
     }
 }

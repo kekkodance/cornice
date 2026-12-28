@@ -28,12 +28,14 @@ fn detects_existing_ath12k_override() {
 mod unix_daemon {
     use crate::json::{jstr, obj, Json};
     use crate::state::{
-        configured_repo, create_secure_temp_dir, read_installed_map, write_atomic_file,
-        write_installed_map, FixDacSleepStatus, SloConfig, SloStatus, SYSTEM_INSTALLED_FILE,
-        SYSTEM_LIB_DIR, SYSTEM_OWNER_UID_FILE, SYSTEM_PUBKEY_FILE, SYSTEM_SLO_ENV,
+        configured_repo, create_secure_temp_dir, module_artifact_path, read_installed_map,
+        sync_embedded_scripts_in, write_atomic_file, write_installed_map, FixDacSleepStatus,
+        SloConfig, SloStatus, SYSTEM_INSTALLED_FILE, SYSTEM_LIB_DIR, SYSTEM_OWNER_UID_FILE,
+        SYSTEM_PUBKEY_FILE, SYSTEM_SLO_ENV,
     };
     use crate::updater::{
-        download_and_verify_artifact, is_valid_release_tag, verify_release_manifest, SemVer,
+        download_and_verify_artifact, find_sha256sum_line, is_valid_release_tag,
+        verify_release_manifest, SemVer,
     };
     use std::fs;
     use std::path::{Path, PathBuf};
@@ -493,25 +495,31 @@ mod unix_daemon {
 
     fn apply_root_update(
         items: &[(String, String, Option<String>)],
-    ) -> Result<(Vec<String>, bool), String> {
+    ) -> (Result<Vec<String>, String>, bool) {
         if items.is_empty() {
-            return Ok((Vec::new(), false));
+            return (Ok(Vec::new()), false);
         }
         for (_, tag, _) in items {
             if !is_valid_release_tag(tag) {
-                return Err(format!("Invalid release tag '{tag}'."));
+                return (Err(format!("Invalid release tag '{tag}'.")), false);
             }
         }
         let pubkey = Path::new(SYSTEM_PUBKEY_FILE);
         if !pubkey.is_file() {
-            return Err("No trusted root release public key is installed.".into());
+            return (
+                Err("No trusted root release public key is installed.".into()),
+                false,
+            );
         }
         let repo = configured_repo(true);
-        let tmp = create_secure_temp_dir(Path::new("/run/cornice"), "update")?;
-        let result = (|| -> Result<(Vec<String>, bool), String> {
+        let tmp = match create_secure_temp_dir(Path::new("/run/cornice"), "update") {
+            Ok(dir) => dir,
+            Err(e) => return (Err(e), false),
+        };
+        let mut core_updated = false;
+        let result = (|| -> Result<Vec<String>, String> {
             let mut installed_map = read_installed_map(Path::new(SYSTEM_INSTALLED_FILE));
             let mut updated = Vec::new();
-            let mut core_updated = false;
 
             let mut verified_tags: std::collections::BTreeMap<
                 String,
@@ -541,12 +549,15 @@ mod unix_daemon {
                         ));
                     }
                 }
-                if let Some(local) = installed_map
-                    .get(comp_id)
-                    .and_then(|v| SemVer::parse(&v.version))
-                {
-                    if Some(local) > SemVer::parse(&comp.version) {
-                        return Err(format!("Refusing to downgrade {comp_id}."));
+                let artifact_on_disk = module_artifact_path(comp_id).is_none_or(|p| p.is_file());
+                if artifact_on_disk {
+                    if let Some(local) = installed_map
+                        .get(comp_id)
+                        .and_then(|v| SemVer::parse(&v.version))
+                    {
+                        if Some(local) > SemVer::parse(&comp.version) {
+                            return Err(format!("Refusing to downgrade {comp_id}."));
+                        }
                     }
                 }
                 let dl_dir = tmp.join(format!("dl-{idx}"));
@@ -554,9 +565,25 @@ mod unix_daemon {
                 let artifact_path =
                     download_and_verify_artifact(&repo, tag, &comp.artifact, sums_text, &dl_dir)?;
 
-                staged.push((comp_id.clone(), comp.clone(), artifact_path));
+                let mut extra_scripts = Vec::new();
+                if comp_id == "core" {
+                    for script_name in ["status.sh", "uninstall.sh"] {
+                        if find_sha256sum_line(sums_text, script_name).is_some() {
+                            let script_path = download_and_verify_artifact(
+                                &repo,
+                                tag,
+                                script_name,
+                                sums_text,
+                                &dl_dir,
+                            )?;
+                            extra_scripts.push((script_name, script_path));
+                        }
+                    }
+                }
+
+                staged.push((comp_id.clone(), comp.clone(), artifact_path, extra_scripts));
             }
-            for (comp_id, comp, artifact_path) in staged {
+            for (comp_id, comp, artifact_path, extra_scripts) in staged {
                 match comp_id.as_str() {
                     "core" => {
                         atomic_install_file(
@@ -564,6 +591,13 @@ mod unix_daemon {
                             Path::new("/var/lib/cornice/bin/cornice"),
                             0o755,
                         )?;
+                        for (script_name, script_path) in &extra_scripts {
+                            atomic_install_file(
+                                script_path,
+                                &PathBuf::from(SYSTEM_LIB_DIR).join(script_name),
+                                0o755,
+                            )?;
+                        }
                         core_updated = true;
                     }
                     "slo" => {
@@ -645,7 +679,7 @@ mod unix_daemon {
                             }
                         }
                     }
-                    _ => {}
+                    _ => continue,
                 }
 
                 installed_map.insert(
@@ -656,18 +690,16 @@ mod unix_daemon {
                         pc_companion_version: None,
                     },
                 );
-                updated.push(comp.id.clone());
-            }
-
-            if !updated.is_empty() {
                 fs::create_dir_all(SYSTEM_LIB_DIR).map_err(|e| e.to_string())?;
                 write_installed_map(Path::new(SYSTEM_INSTALLED_FILE), &installed_map)
                     .map_err(|e| format!("Failed to update {SYSTEM_INSTALLED_FILE}: {e}"))?;
+                updated.push(comp.id.clone());
             }
-            Ok((updated, core_updated))
+
+            Ok(updated)
         })();
         let _ = fs::remove_dir_all(&tmp);
-        result
+        (result, core_updated)
     }
 
     /* ---- Daemon request dispatcher & server loop ---- */
@@ -836,7 +868,7 @@ mod unix_daemon {
                             .unwrap_or_default()
                     };
                 match apply_root_update(&items) {
-                    Ok((updated, core_updated)) => (
+                    (Ok(updated), core_updated) => (
                         obj(vec![
                             ("ok", Json::Bool(true)),
                             (
@@ -847,9 +879,13 @@ mod unix_daemon {
                         ]),
                         core_updated,
                     ),
-                    Err(e) => (
-                        obj(vec![("ok", Json::Bool(false)), ("error", jstr(e))]),
-                        false,
+                    (Err(e), core_updated) => (
+                        obj(vec![
+                            ("ok", Json::Bool(false)),
+                            ("error", jstr(e)),
+                            ("coreUpdated", Json::Bool(core_updated)),
+                        ]),
+                        core_updated,
                     ),
                 }
             }
@@ -891,6 +927,7 @@ mod unix_daemon {
             .ok()
             .and_then(|s| s.trim().parse().ok())
             .ok_or_else(|| format!("Missing or invalid {SYSTEM_OWNER_UID_FILE}"))?;
+        sync_embedded_scripts_in(Path::new(SYSTEM_LIB_DIR));
 
         let sock_path =
             std::env::var("CORNICE_CONTROL_SOCK").unwrap_or_else(|_| CONTROL_SOCK_PATH.to_string());

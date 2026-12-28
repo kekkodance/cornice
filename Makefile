@@ -13,14 +13,14 @@ AARCH64_CFLAGS := $(COMMON_CFLAGS) $(AARCH64_CPU_FLAG)
 
 COMMIT := $(shell git log -1 --format=%h --abbrev=12 -- modules/passtrue/frame modules/passtrue/version.h 2>/dev/null || echo local)
 
-.PHONY: all aarch64 aarch64-core aarch64-rechargeables aarch64-passtrue aarch64-fixdacsleep bundles test clean
+.PHONY: all aarch64 aarch64-core aarch64-rechargeables aarch64-passtrue aarch64-fixdacsleep aarch64-arcturus-tweaks bundles test clean
 
 all: aarch64 bundles
 
 dist:
 	mkdir -p dist
 
-aarch64: aarch64-core aarch64-rechargeables aarch64-passtrue aarch64-fixdacsleep
+aarch64: aarch64-core aarch64-rechargeables aarch64-passtrue aarch64-fixdacsleep aarch64-arcturus-tweaks
 
 aarch64-core: | dist
 	cd core && cargo build --locked --release --target aarch64-unknown-linux-musl
@@ -46,6 +46,13 @@ aarch64-fixdacsleep: | dist
 		-o dist/libtypec_unbind_guard.so \
 		modules/fixdacsleep/guard/typec_unbind_guard.c -ldl -pthread
 
+aarch64-arcturus-tweaks: | dist
+	$(AARCH64_CC) -std=gnu11 $(AARCH64_CFLAGS) \
+		-shared -Wl,--version-script=modules/arcturus-tweaks/ui_hook.map \
+		-Wl,--as-needed -Wl,--gc-sections -Wl,-O1 -Wl,-z,max-page-size=4096 -Wl,--strip-all \
+		-o dist/libcornice_arcturus_ui.so \
+		modules/arcturus-tweaks/camera_control_hook.c -ldl -lm
+
 bundles: | dist
 	tar --sort=name --mtime=@0 --owner=0 --group=0 --numeric-owner -czf dist/cornice-slo.tar.gz \
 		-C modules/slo frame-slo.sh frame-slo-resume.sh \
@@ -66,6 +73,8 @@ test:
 	tmp_dir="$$(mktemp -d)" && trap 'rm -rf "$$tmp_dir"' EXIT && \
 		$(CC) -O1 -Wall -Wextra -Werror -o "$$tmp_dir/test_driver" modules/rechargeables/driver/test_driver.c -lpthread -ldl -lm && \
 		"$$tmp_dir/test_driver" && \
+		$(CC) -std=gnu11 -O1 -Wall -Wextra -Werror -o "$$tmp_dir/test_arcturus" modules/arcturus-tweaks/test_arcturus_tweaks.c -lm && \
+		"$$tmp_dir/test_arcturus" && \
 		$(CC) -std=gnu11 -Os -Wall -Wextra -Werror -shared -fPIC -o "$$tmp_dir/libtypec_unbind_guard.so" modules/fixdacsleep/guard/typec_unbind_guard.c -ldl -pthread
 	cd core && cargo clippy --locked --all-targets -- -D warnings
 	cd core && cargo test --locked

@@ -194,6 +194,38 @@ class ReleaseTests(unittest.TestCase):
             self.assertEqual(cat3["components"]["core"]["version"], "1.2.4")
             self.assertEqual(cat3["components"]["slo"]["tag"], "slo-v0.1.9")
 
+            # 4. --only-if-newer merges newer stable releases into catalog-prerelease.json without downgrading newer RCs
+            pre_cat = folder / "catalog-prerelease.json"
+            pre_data = json.loads(cat_path.read_bytes())
+            pre_data["channel"] = "prerelease"
+            pre_data["components"]["core"]["version"] = "1.2.4-rc.1"
+            pre_data["components"]["core"]["tag"] = "v1.2.4-rc.1"
+            pre_data["components"]["slo"]["version"] = "0.2.0-rc.1"
+            pre_data["components"]["slo"]["tag"] = "slo-v0.2.0-rc.1"
+            pre_cat.write_bytes((json.dumps(pre_data, indent=2) + "\n").encode())
+            subprocess.run(
+                [
+                    sys.executable,
+                    ROOT / "tools/update_catalog.py",
+                    "--catalog",
+                    str(pre_cat),
+                    "--manifest",
+                    str(dist / "manifest.json"),
+                    "--repo",
+                    "kekkodance/cornice",
+                    "--channel",
+                    "prerelease",
+                    "--only-if-newer",
+                ],
+                cwd=folder,
+                check=True,
+            )
+            pre_after = json.loads(pre_cat.read_bytes())
+            self.assertEqual(pre_after["components"]["core"]["version"], "1.2.4")
+            self.assertEqual(pre_after["components"]["core"]["tag"], "v1.2.4")
+            self.assertEqual(pre_after["components"]["slo"]["version"], "0.2.0-rc.1")
+            self.assertEqual(pre_after["components"]["slo"]["tag"], "slo-v0.2.0-rc.1")
+
             # Missing artifact still fails loudly
             (dist / "status.sh").unlink()
             self.assertIn("Missing release artifact", generate("v1.2.4", "core").stderr)

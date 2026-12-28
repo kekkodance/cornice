@@ -3,8 +3,8 @@
 
 use crate::state::{
     installed_passtrue_pc_version, merged_installed_versions, systemd_user_dir, user_config_dir,
-    user_share_dir, write_atomic_bytes, write_atomic_file, CheapDacStatus, PasstrueStatus,
-    RechargeablesStatus,
+    user_share_dir, write_atomic_bytes, write_atomic_file, ArcturusTweaksConfig,
+    ArcturusTweaksStatus, CheapDacStatus, PasstrueStatus, RechargeablesStatus,
 };
 use std::env;
 use std::fs;
@@ -20,8 +20,24 @@ pub fn rechargeables_so_path() -> PathBuf {
     user_share_dir().join("modules/rechargeables/libframe_rechargeables.so")
 }
 
+pub fn steamvr_dropin_path() -> PathBuf {
+    systemd_user_dir().join("steamvr.service.d/zz-cornice-steamvr.conf")
+}
+
 pub fn rechargeables_dropin_path() -> PathBuf {
     systemd_user_dir().join("steamvr.service.d/zz-cornice-rechargeables.conf")
+}
+
+pub fn arcturus_ui_so_path() -> PathBuf {
+    user_share_dir().join("modules/arcturus-tweaks/libcornice_arcturus_ui.so")
+}
+
+pub fn arcturus_cc_dropin_path() -> PathBuf {
+    systemd_user_dir().join("arcturus-camera-control.service.d/zz-cornice-arcturus.conf")
+}
+
+pub fn arcturus_config_path() -> PathBuf {
+    user_config_dir().join("arcturus-tweaks.conf")
 }
 
 pub fn rechargeables_chemistry_path() -> PathBuf {
@@ -131,6 +147,27 @@ pub fn find_process_pid_by_comm(target_comm: &str) -> Option<u32> {
     None
 }
 
+pub fn find_process_pid_by_exe_basename(target_exe: &str) -> Option<u32> {
+    let entries = fs::read_dir("/proc").ok()?;
+    for entry in entries.flatten() {
+        let name = entry.file_name();
+        let Some(pid_str) = name.to_str() else {
+            continue;
+        };
+        let Ok(pid) = pid_str.parse::<u32>() else {
+            continue;
+        };
+        if let Ok(exe) = fs::read_link(entry.path().join("exe")) {
+            if let Some(fname) = exe.file_name().and_then(|s| s.to_str()) {
+                if fname == target_exe || fname.strip_suffix(" (deleted)") == Some(target_exe) {
+                    return Some(pid);
+                }
+            }
+        }
+    }
+    None
+}
+
 pub fn process_maps_contains(pid: u32, needle: &str) -> bool {
     fs::read_to_string(format!("/proc/{pid}/maps"))
         .map(|m| m.contains(needle))
@@ -224,63 +261,74 @@ fn escape_systemd_env_value(s: &str) -> String {
     out
 }
 
-pub fn set_rechargeables_enabled(enable: bool) -> Result<(), String> {
-    let dropin = rechargeables_dropin_path();
-    let so = rechargeables_so_path();
-
-    if !enable {
-        if dropin.exists() {
-            fs::remove_file(&dropin)
-                .map_err(|e| format!("Failed to remove Rechargeables drop-in: {e}"))?;
+fn rechargeables_is_enabled() -> bool {
+    if let Ok(text) = fs::read_to_string(steamvr_dropin_path()) {
+        if text.contains("libframe_rechargeables.so") {
+            return true;
         }
-        let _ = systemctl_user(&["daemon-reload"]);
-        return Ok(());
     }
+    rechargeables_dropin_path().is_file()
+}
 
-    if !so.is_file() {
+fn sync_steamvr_ld_preload(want_rech: bool) -> Result<(), String> {
+    let dropin = rechargeables_dropin_path();
+    let legacy_unified = steamvr_dropin_path();
+    let rech_so = rechargeables_so_path();
+
+    if want_rech && !rech_so.is_file() {
         return Err(format!(
             "Rechargeables driver is not installed at {}",
-            so.display()
+            rech_so.display()
         ));
     }
 
-    // Ensure chemistry config exists before enabling.
-    if !rechargeables_chemistry_path().exists() {
-        let _ = write_chemistry("nimh");
-    }
-
-    // Temporarily remove our drop-in so systemd reports other owners' LD_PRELOAD entries.
-    let prev = fs::read_to_string(&dropin).ok();
+    let prev_dropin = fs::read_to_string(&dropin).ok();
+    let prev_unified = fs::read_to_string(&legacy_unified).ok();
+    let had_any = dropin.exists() || legacy_unified.exists();
     if dropin.exists() {
         let _ = fs::remove_file(&dropin);
+    }
+    if legacy_unified.exists() {
+        let _ = fs::remove_file(&legacy_unified);
+    }
+    if had_any {
         let _ = systemctl_user(&["daemon-reload"]);
+    }
+
+    if !want_rech {
+        return Ok(());
     }
 
     let env_out = systemctl_user(&["show", "-p", "Environment", "--value", "steamvr.service"])
         .map_err(|e| format!("Could not query steamvr.service environment: {e}"))?;
     let raw_env = String::from_utf8_lossy(&env_out.stdout);
     let existing = parse_ld_preload_from_systemd_env(raw_env.trim());
-    let our_so_str = so.to_string_lossy();
+    let rech_str = rech_so.to_string_lossy();
+
     let mut parts: Vec<String> = existing
         .split([':', ' ', '\t'])
         .filter(|item| {
             !item.is_empty()
-                && *item != our_so_str.as_ref()
+                && *item != rech_str.as_ref()
                 && !item.ends_with("/libframe_rechargeables.so")
+                && !item.ends_with("/libcornice_arcturus_xr.so")
         })
         .map(str::to_owned)
         .collect();
-    parts.push(our_so_str.into_owned());
+    parts.push(rech_str.into_owned());
+
     let joined = parts.join(":");
     let escaped = escape_systemd_env_value(&joined);
     let content = format!("[Service]\nEnvironment=\"LD_PRELOAD={escaped}\"\n");
 
     if let Err(e) = write_atomic_file(&dropin, ".zz-cornice-rechargeables.tmp", &content) {
-        if let Some(old) = prev {
+        if let Some(old) = prev_dropin {
             let _ = write_atomic_file(&dropin, ".zz-cornice-rechargeables.tmp", &old);
+        } else if let Some(old) = prev_unified {
+            let _ = write_atomic_file(&legacy_unified, ".zz-cornice-steamvr.tmp", &old);
         }
         let _ = systemctl_user(&["daemon-reload"]);
-        return Err(format!("Failed to install Rechargeables drop-in: {e}"));
+        return Err(format!("Failed to install SteamVR LD_PRELOAD drop-in: {e}"));
     }
 
     let reload = systemctl_user(&["daemon-reload"])
@@ -291,9 +339,16 @@ pub fn set_rechargeables_enabled(enable: bool) -> Result<(), String> {
     Ok(())
 }
 
+pub fn set_rechargeables_enabled(enable: bool) -> Result<(), String> {
+    if enable && !rechargeables_chemistry_path().exists() {
+        let _ = write_chemistry("nimh");
+    }
+    sync_steamvr_ld_preload(enable)
+}
+
 pub fn read_rechargeables_status() -> RechargeablesStatus {
     let installed = rechargeables_so_path().is_file();
-    let enabled = rechargeables_dropin_path().is_file();
+    let enabled = rechargeables_is_enabled();
     let loaded_in_vrserver = find_process_pid_by_comm("vrserver")
         .map(|pid| process_maps_contains(pid, "libframe_rechargeables.so"))
         .unwrap_or(false);
@@ -308,6 +363,277 @@ pub fn read_rechargeables_status() -> RechargeablesStatus {
         enabled,
         loaded_in_vrserver,
         chemistry: read_chemistry().to_string(),
+        version,
+    }
+}
+
+/* ---- Arcturus Tweaks ---- */
+
+pub fn arcturus_app_installed() -> bool {
+    if systemd_user_dir()
+        .join("arcturus-camera-control.service")
+        .is_file()
+    {
+        return true;
+    }
+    if let Ok(out) = systemctl_user(&[
+        "show",
+        "-p",
+        "LoadState",
+        "--value",
+        "arcturus-camera-control.service",
+    ]) {
+        if String::from_utf8_lossy(&out.stdout).trim() == "loaded" {
+            return true;
+        }
+    }
+    if let Ok(home) = env::var("HOME") {
+        if !home.is_empty()
+            && PathBuf::from(home)
+                .join(".local/share/Steam/steamapps/common/ArcturusVisionCamera/camera-control/CameraControl")
+                .is_file()
+        {
+            return true;
+        }
+    }
+    false
+}
+
+pub fn round_arcturus_kelvin(k: i32) -> i32 {
+    let clamped = k.clamp(2800, 7000);
+    let rem = clamped % 50;
+    let rounded = if rem >= 25 {
+        clamped + (50 - rem)
+    } else {
+        clamped - rem
+    };
+    rounded.clamp(2800, 7000)
+}
+
+pub fn round_arcturus_notif_pct(pct: i32) -> i32 {
+    let clamped = pct.clamp(20, 120);
+    let rem = clamped % 5;
+    let rounded = if rem >= 3 {
+        clamped + (5 - rem)
+    } else {
+        clamped - rem
+    };
+    rounded.clamp(20, 120)
+}
+
+pub fn normalize_arcturus_wb_mode(raw: &str) -> &'static str {
+    match raw.trim().to_ascii_lowercase().as_str() {
+        "tamed" => "tamed",
+        "manual" => "manual",
+        _ => "auto",
+    }
+}
+
+pub fn read_arcturus_tweaks_config() -> ArcturusTweaksConfig {
+    let mut cfg = ArcturusTweaksConfig::default();
+    let Ok(text) = fs::read_to_string(arcturus_config_path()) else {
+        return cfg;
+    };
+    for line in text.lines() {
+        if let Some(v) = line.strip_prefix("wb_enabled=") {
+            cfg.wb_enabled = v.trim() != "0";
+        } else if let Some(v) = line.strip_prefix("led_preview_enabled=") {
+            cfg.led_preview_enabled = v.trim() != "0";
+        } else if let Some(v) = line.strip_prefix("wb_mode=") {
+            cfg.wb_mode = normalize_arcturus_wb_mode(v).to_string();
+        } else if let Some(v) = line.strip_prefix("wb_kelvin=") {
+            if let Ok(parsed) = v.trim().parse::<i32>() {
+                cfg.wb_kelvin = round_arcturus_kelvin(parsed);
+            }
+        } else if let Some(v) = line.strip_prefix("wb_tamed_min=") {
+            if let Ok(parsed) = v.trim().parse::<i32>() {
+                cfg.wb_tamed_min = parsed.clamp(2800, 6800);
+            }
+        } else if let Some(v) = line.strip_prefix("wb_tamed_max=") {
+            if let Ok(parsed) = v.trim().parse::<i32>() {
+                cfg.wb_tamed_max = parsed.clamp(3000, 7000);
+            }
+        } else if let Some(v) = line.strip_prefix("notif_size_enabled=") {
+            cfg.notif_size_enabled = v.trim() != "0";
+        } else if let Some(v) = line.strip_prefix("notif_size_pct=") {
+            if let Ok(parsed) = v.trim().parse::<i32>() {
+                cfg.notif_size_pct = round_arcturus_notif_pct(parsed);
+            }
+        }
+    }
+    if cfg.wb_tamed_max < cfg.wb_tamed_min + 200 {
+        cfg.wb_tamed_min = 3500;
+        cfg.wb_tamed_max = 5500;
+    }
+    cfg
+}
+
+pub fn write_arcturus_tweaks_config(cfg: &ArcturusTweaksConfig) -> Result<(), String> {
+    let mode = normalize_arcturus_wb_mode(&cfg.wb_mode);
+    let kelvin = round_arcturus_kelvin(cfg.wb_kelvin);
+    let notif_pct = round_arcturus_notif_pct(cfg.notif_size_pct);
+    let (tmin, tmax) = if cfg.wb_tamed_max >= cfg.wb_tamed_min + 200 {
+        (
+            cfg.wb_tamed_min.clamp(2800, 6800),
+            cfg.wb_tamed_max.clamp(3000, 7000),
+        )
+    } else {
+        (3500, 5500)
+    };
+    let body = format!(
+        "wb_enabled={}\nled_preview_enabled={}\nwb_mode={}\nwb_kelvin={}\nwb_tamed_min={}\nwb_tamed_max={}\nnotif_size_enabled={}\nnotif_size_pct={}\n",
+        if cfg.wb_enabled { 1 } else { 0 },
+        if cfg.led_preview_enabled { 1 } else { 0 },
+        mode,
+        kelvin,
+        tmin,
+        tmax,
+        if cfg.notif_size_enabled { 1 } else { 0 },
+        notif_pct
+    );
+    write_atomic_file(&arcturus_config_path(), ".arcturus-tweaks.conf.tmp", &body)
+        .map_err(|e| format!("Failed to save Arcturus Tweaks config: {e}"))?;
+    Ok(())
+}
+
+fn read_arcturus_live_cct_k() -> Option<i32> {
+    let runtime = env::var("XDG_RUNTIME_DIR").unwrap_or_else(|_| "/run/user/1000".to_string());
+    let path = PathBuf::from(runtime).join("cornice-arcturus-wb");
+    let text = fs::read_to_string(&path).ok()?;
+    for line in text.lines() {
+        if let Some(v) = line.strip_prefix("live_k=") {
+            if let Ok(parsed) = v.trim().parse::<i32>() {
+                if (1500..=12000).contains(&parsed) {
+                    return Some(parsed);
+                }
+            }
+        }
+    }
+    None
+}
+
+pub fn set_arcturus_tweaks_enabled(enable: bool, restart_service: bool) -> Result<(), String> {
+    let cc_dropin = arcturus_cc_dropin_path();
+    let ui_so = arcturus_ui_so_path();
+
+    if enable {
+        if !ui_so.is_file() {
+            return Err(format!(
+                "Arcturus Tweaks library is not installed at {}",
+                ui_so.display()
+            ));
+        }
+        if !arcturus_config_path().is_file() {
+            let _ = write_arcturus_tweaks_config(&ArcturusTweaksConfig::default());
+        }
+    }
+
+    // Strip any stale legacy XRService preload entry left over from earlier dev builds.
+    if fs::read_to_string(steamvr_dropin_path())
+        .map(|s| s.contains("libcornice_arcturus_xr.so"))
+        .unwrap_or(false)
+    {
+        let _ = sync_steamvr_ld_preload(rechargeables_is_enabled());
+    }
+
+    if !enable {
+        if cc_dropin.exists() {
+            fs::remove_file(&cc_dropin)
+                .map_err(|e| format!("Failed to remove Arcturus Camera Control drop-in: {e}"))?;
+        }
+        let _ = systemctl_user(&["daemon-reload"]);
+        if restart_service {
+            let _ = systemctl_user(&["try-restart", "arcturus-camera-control.service"]);
+        }
+        return Ok(());
+    }
+
+    let prev = fs::read_to_string(&cc_dropin).ok();
+    if cc_dropin.exists() {
+        let _ = fs::remove_file(&cc_dropin);
+        let _ = systemctl_user(&["daemon-reload"]);
+    }
+
+    let existing = systemctl_user(&[
+        "show",
+        "-p",
+        "Environment",
+        "--value",
+        "arcturus-camera-control.service",
+    ])
+    .ok()
+    .map(|o| parse_ld_preload_from_systemd_env(String::from_utf8_lossy(&o.stdout).trim()))
+    .unwrap_or_default();
+
+    let ui_str = ui_so.to_string_lossy();
+    let mut parts: Vec<String> = existing
+        .split([':', ' ', '\t'])
+        .filter(|item| {
+            !item.is_empty()
+                && *item != ui_str.as_ref()
+                && !item.ends_with("/libcornice_arcturus_ui.so")
+        })
+        .map(str::to_owned)
+        .collect();
+    parts.push(ui_str.into_owned());
+    let escaped = escape_systemd_env_value(&parts.join(":"));
+    let content = format!("[Service]\nEnvironment=\"LD_PRELOAD={escaped}\"\n");
+
+    if let Err(e) = write_atomic_file(&cc_dropin, ".zz-cornice-arcturus.tmp", &content) {
+        if let Some(old) = prev {
+            let _ = write_atomic_file(&cc_dropin, ".zz-cornice-arcturus.tmp", &old);
+        }
+        let _ = systemctl_user(&["daemon-reload"]);
+        return Err(format!(
+            "Failed to install Arcturus Camera Control drop-in: {e}"
+        ));
+    }
+
+    let reload = systemctl_user(&["daemon-reload"])
+        .map_err(|e| format!("systemctl --user daemon-reload failed: {e}"))?;
+    if !reload.status.success() {
+        return Err("systemctl --user daemon-reload returned an error".into());
+    }
+    if restart_service {
+        let _ = systemctl_user(&["try-restart", "arcturus-camera-control.service"]);
+    }
+    Ok(())
+}
+
+pub fn read_arcturus_tweaks_status() -> ArcturusTweaksStatus {
+    let installed = arcturus_ui_so_path().is_file();
+    let app_installed = arcturus_app_installed();
+    let enabled = arcturus_cc_dropin_path().is_file();
+    let loaded_in_cc = find_process_pid_by_exe_basename("CameraControl")
+        .or_else(|| find_process_pid_by_exe_basename("CameraSwitch"))
+        .map(|pid| process_maps_contains(pid, "libcornice_arcturus_ui.so"))
+        .unwrap_or(false);
+    let cfg = read_arcturus_tweaks_config();
+    let live_cct_k = if enabled && loaded_in_cc {
+        read_arcturus_live_cct_k()
+    } else {
+        None
+    };
+    let versions = merged_installed_versions();
+    let version = versions
+        .get("arcturus-tweaks")
+        .map(|e| e.version.clone())
+        .unwrap_or_default();
+
+    ArcturusTweaksStatus {
+        installed,
+        app_installed,
+        enabled,
+        loaded_in_cc,
+        wb_enabled: cfg.wb_enabled,
+        led_preview_enabled: cfg.led_preview_enabled,
+        wb_mode: cfg.wb_mode,
+        wb_kelvin: cfg.wb_kelvin,
+        wb_tamed_min: cfg.wb_tamed_min,
+        wb_tamed_max: cfg.wb_tamed_max,
+        notif_size_enabled: cfg.notif_size_enabled,
+        notif_size_pct: cfg.notif_size_pct,
+        live_cct_k,
         version,
     }
 }
@@ -674,5 +1000,21 @@ mod tests {
         let meta = fs::metadata(&path).expect("meta");
         assert_eq!(meta.len(), CHEAPDAC_TONE_SIZE);
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn test_arcturus_wb_helpers() {
+        assert_eq!(round_arcturus_kelvin(1000), 2800);
+        assert_eq!(round_arcturus_kelvin(9999), 7000);
+        assert_eq!(round_arcturus_kelvin(4487), 4500);
+        assert_eq!(round_arcturus_kelvin(4524), 4500);
+        assert_eq!(round_arcturus_kelvin(4525), 4550);
+        assert_eq!(round_arcturus_notif_pct(5), 20);
+        assert_eq!(round_arcturus_notif_pct(200), 120);
+        assert_eq!(round_arcturus_notif_pct(52), 50);
+        assert_eq!(round_arcturus_notif_pct(53), 55);
+        assert_eq!(normalize_arcturus_wb_mode("TAMED"), "tamed");
+        assert_eq!(normalize_arcturus_wb_mode("manual"), "manual");
+        assert_eq!(normalize_arcturus_wb_mode("invalid"), "auto");
     }
 }

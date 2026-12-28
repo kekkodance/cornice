@@ -1,0 +1,8 @@
+{
+  global:
+    __atomic_load;
+    g_application_run;
+    gtk_widget_show_all;
+  local:
+    *;
+};

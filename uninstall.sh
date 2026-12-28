@@ -113,7 +113,9 @@ USER_SHARE="${XDG_DATA_HOME:-${HOME}/.local/share}/cornice"
 USER_CONFIG="${XDG_CONFIG_HOME:-${HOME}/.config}/cornice"
 USER_STATE="${XDG_STATE_HOME:-${HOME}/.local/state}/cornice"
 SYSTEMD_USER_DIR="${XDG_CONFIG_HOME:-${HOME}/.config}/systemd/user"
-STEAMVR_DROPIN="${SYSTEMD_USER_DIR}/steamvr.service.d/zz-cornice-rechargeables.conf"
+STEAMVR_DROPIN="${SYSTEMD_USER_DIR}/steamvr.service.d/zz-cornice-steamvr.conf"
+STEAMVR_DROPIN_LEGACY="${SYSTEMD_USER_DIR}/steamvr.service.d/zz-cornice-rechargeables.conf"
+ARCTURUS_DROPIN="${SYSTEMD_USER_DIR}/arcturus-camera-control.service.d/zz-cornice-arcturus.conf"
 PASSTRUE_JSON="${HOME}/.local/share/vulkan/implicit_layer.d/VkLayer_frame_passtrue.json"
 
 systemctl_user() {
@@ -133,15 +135,23 @@ if [ -d /var/lib/cornice ] || [ -f /etc/systemd/system/corniced.socket ]; then
 fi
 
 STEAMVR_RESTART=0
+ARCTURUS_RESTART=0
 log "Stopping Cornice user services..."
 systemctl_user stop cornice-updater.service 2>/dev/null || true
 systemctl_user disable --now cornice-ui.service 2>/dev/null || true
 systemctl_user disable --now cornice-cheapdac.service 2>/dev/null || true
 
-if [ -e "$STEAMVR_DROPIN" ] || [ -L "$STEAMVR_DROPIN" ]; then
-    rm -f -- "$STEAMVR_DROPIN"
+if [ -e "$STEAMVR_DROPIN" ] || [ -L "$STEAMVR_DROPIN" ] || \
+   [ -e "$STEAMVR_DROPIN_LEGACY" ] || [ -L "$STEAMVR_DROPIN_LEGACY" ]; then
+    rm -f -- "$STEAMVR_DROPIN" "$STEAMVR_DROPIN_LEGACY"
     rmdir "${SYSTEMD_USER_DIR}/steamvr.service.d" 2>/dev/null || true
     STEAMVR_RESTART=1
+fi
+
+if [ -e "$ARCTURUS_DROPIN" ] || [ -L "$ARCTURUS_DROPIN" ]; then
+    rm -f -- "$ARCTURUS_DROPIN"
+    rmdir "${SYSTEMD_USER_DIR}/arcturus-camera-control.service.d" 2>/dev/null || true
+    ARCTURUS_RESTART=1
 fi
 
 if [ -f "$PASSTRUE_JSON" ] && grep -Fq "VK_LAYER_FRAME_passtrue" "$PASSTRUE_JSON"; then
@@ -172,7 +182,8 @@ if [ -d /var/lib/cornice ] || [ -f /etc/systemd/system/corniced.socket ]; then
 fi
 
 rm -rf -- "$USER_SHARE" "$USER_CONFIG" "$USER_STATE" \
-          "${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/frame-passtrue"
+          "${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/frame-passtrue" \
+          "${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/cornice-arcturus-wb"
 
 systemctl_user daemon-reload
 systemctl_user reset-failed cornice-ui.service cornice-cheapdac.service 2>/dev/null || true
@@ -181,6 +192,12 @@ if [ "$STEAMVR_RESTART" -eq 1 ] && [ "$NO_RESTART" -eq 0 ] && \
    systemctl_user is-active --quiet steamvr.service 2>/dev/null; then
     log "Restarting steamvr.service to unload drivers..."
     systemctl_user restart steamvr.service || warn "Restart SteamVR manually to unload drivers."
+fi
+
+if [ "$ARCTURUS_RESTART" -eq 1 ] && [ "$NO_RESTART" -eq 0 ] && \
+   systemctl_user is-active --quiet arcturus-camera-control.service 2>/dev/null; then
+    log "Restarting arcturus-camera-control.service to unload hooks..."
+    systemctl_user restart arcturus-camera-control.service || warn "Restart Arcturus CameraControl manually to unload hooks."
 fi
 
 log "Cornice has been completely removed. Restart Steam (or reboot) to clear the injected Settings tab from memory."

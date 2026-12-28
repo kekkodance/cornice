@@ -7,6 +7,7 @@
     slo: ["Single-Link Operation", "0.1.0", "slo"],
     fixdacsleep: ["Fix DAC Sleep", "0.1.0", "dsp_service"],
     cheapdac: ["I Have a Cheap DAC", "0.1.0", "cheapdac"],
+    "arcturus-tweaks": ["Arcturus Tweaks", "0.1.0", "arcturus"],
   };
 
   function previewOffer(target, previewPhase = "confirm") {
@@ -61,9 +62,19 @@
       mod.version = mod.installed ? PREVIEW_COMPONENTS[id][1] : "";
     }
     const { rechargeables: rech, passtrue: pt, slo, fixdacsleep: fix, cheapdac: cheap } = mods;
+    const arcturus = mods["arcturus-tweaks"];
     rech.chemistry = chemistry;
     rech.loadedInVrserver = rech.enabled;
     pt.loadedInVrcompositor = pt.enabled;
+    arcturus.appInstalled = true;
+    arcturus.loadedInCc = arcturus.enabled;
+    arcturus.wbEnabled = true;
+    arcturus.ledPreviewEnabled = true;
+    arcturus.wbMode = "tamed";
+    arcturus.wbKelvin = 4500;
+    arcturus.notifSizeEnabled = true;
+    arcturus.notifSizePct = 60;
+    arcturus.liveCctK = 4450;
     pt.pcStatus = scene === "missing" ? "missing" : scene === "idle" ? "idle" : "active";
     pt.distortPatched = 3;
     pt.fsharpPatched = 2;
@@ -77,7 +88,7 @@
     fix.partnerPresent = scene !== "idle";
     cheap.active = cheap.enabled;
     cheap.usbSink = scene === "idle" ? null : "USB DAC";
-    if (scene === "stopped") slo.active = fix.guardMapped = cheap.active = false;
+    if (scene === "stopped") slo.active = fix.guardMapped = cheap.active = arcturus.loadedInCc = false;
     if (scene === "helper") state.rootHelperAvailable = false;
     if (scene === "error") state.lastError = "System helper is unavailable.";
     if (scene === "enable" || scene === "disable") {
@@ -131,11 +142,21 @@
       slo.ath12kOverrideEnabled = enabled;
       state.pendingReboot = !state.pendingReboot;
     }
+    if (action === "set_arcturus_tweaks_config") {
+      const a = state.modules["arcturus-tweaks"];
+      if (typeof request.wbEnabled === "boolean") a.wbEnabled = request.wbEnabled;
+      if (typeof request.ledPreviewEnabled === "boolean") a.ledPreviewEnabled = request.ledPreviewEnabled;
+      if (typeof request.wbMode === "string") a.wbMode = request.wbMode;
+      if (typeof request.wbKelvin === "number") a.wbKelvin = request.wbKelvin;
+      if (typeof request.notifSizeEnabled === "boolean") a.notifSizeEnabled = request.notifSizeEnabled;
+      if (typeof request.notifSizePct === "number") a.notifSizePct = request.notifSizePct;
+    }
     for (const [id, mod] of Object.entries(state.modules)) {
       if (action !== "set_" + id + "_enabled") continue;
       if (id === "slo" && mod.enabled !== enabled) state.pendingSlo = !state.pendingSlo;
       if (id === "fixdacsleep" && mod.enabled !== enabled) state.pendingFixDac = !state.pendingFixDac;
       if (id === "cheapdac") cheapdac.active = enabled;
+      if (id === "arcturus-tweaks") state.modules["arcturus-tweaks"].loadedInCc = enabled;
       mod.enabled = enabled;
     }
     if (action === "restart_steamvr" || action === "reboot_system") {
@@ -167,6 +188,7 @@
 
   function previewNotice(event, modules) {
     if (event === "missing") return missingPcNotice({ name: "GAMING-PC", key: "preview" }, true);
+    if (event === "new-module") return newModulesNotice(["arcturus-tweaks"], true);
     if (event === "legacy") return {
       kind: "update", moduleId: "rechargeables", title: "frame-rechargeables Update",
       shortBody: "v0.2.2 is available",
@@ -180,6 +202,7 @@
       slo: "Streaming over the dongle. Router Wi-Fi is paused.",
       fixdacsleep: "USB-C audio reconnected after sleep.",
       cheapdac: "USB DAC detected. Audio keep-alive is active.",
+      "arcturus-tweaks": "Arcturus Tweaks v0.1.1 is available.",
     };
     return {
       kind: "mod", moduleId: event, title: mod.title, shortBody: messages[event], body: messages[event],
@@ -376,7 +399,7 @@
       ]),
       section("Notifications", [
         picker("notice", "Notification", [
-          ["missing", "Windows fix missing"], ["legacy", "Legacy update"],
+          ["missing", "Windows fix missing"], ["new-module", "New module available"], ["legacy", "Legacy update"],
           ...modules.map(m => [m.id, m.title + " sample"]),
         ], "Samples show each mod\u2019s branding with example text."),
         button("toast", "Steam toast and tray", "Show notification", () => showPreviewNotice(previewNotice(notice, modules))),

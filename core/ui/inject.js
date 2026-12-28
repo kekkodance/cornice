@@ -31,6 +31,7 @@
       pendingSteamvrRestart: false,
       pendingReboot: false,
       lastError: null,
+      newModules: [],
       modules: {
         rechargeables: {
           installed: false,
@@ -89,6 +90,22 @@
           active: false,
           toneReady: false,
           usbSink: null,
+          version: "",
+        },
+        "arcturus-tweaks": {
+          installed: false,
+          appInstalled: false,
+          enabled: false,
+          loadedInCc: false,
+          wbEnabled: true,
+          ledPreviewEnabled: true,
+          wbMode: "auto",
+          wbKelvin: 4500,
+          wbTamedMin: 3500,
+          wbTamedMax: 5500,
+          notifSizeEnabled: true,
+          notifSizePct: 100,
+          liveCctK: null,
           version: "",
         },
       },
@@ -193,7 +210,7 @@
   let installed = false;
   let perfObs = null;
   const activeNotifIds = new Set();
-  let renderedUpdateTag = null;
+  const renderedNotifKeys = new Set();
   let remoteDevices = [];
   let remoteDevicesSub = null;
   let cachedLogonSessions = null;
@@ -1104,6 +1121,37 @@
       );
     }
 
+    if (modId === "arcturus-tweaks") {
+      return ReactMod.createElement(
+        "svg",
+        { xmlns: "http://www.w3.org/2000/svg", viewBox: "52 52 408 408", fill: "none", style: svgStyle },
+        ReactMod.createElement(
+          "g",
+          { transform: "translate(51.2, 51.2) scale(0.4)" },
+          ReactMod.createElement("path", { d: FRAME_HMD_PATH, fill: "#FFFFFF" })
+        ),
+        ReactMod.createElement("path", {
+          d: "M168 322 H344 A28 28 0 0 1 344 378 H292 C288 378 286 380 286 384 V411 C286 415 282 417 278 415 C265 408 247 408 234 415 C230 417 226 415 226 411 V384 C226 380 224 378 220 378 H168 A28 28 0 0 1 168 322 Z",
+          fill: "#141C25",
+        }),
+        ReactMod.createElement("circle", { cx: "170", cy: "350", r: "16", fill: "#FFFFFF" }),
+        ReactMod.createElement("circle", { cx: "170", cy: "350", r: "8", fill: "#1A9FFF" }),
+        ReactMod.createElement("circle", { cx: "200", cy: "350", r: "4.5", fill: "#FFFFFF" }),
+        ReactMod.createElement("circle", { cx: "342", cy: "350", r: "16", fill: "#FFFFFF" }),
+        ReactMod.createElement("circle", { cx: "342", cy: "350", r: "8", fill: "#1A9FFF" }),
+        ReactMod.createElement("circle", { cx: "312", cy: "350", r: "4.5", fill: "#FFFFFF" }),
+        ReactMod.createElement("rect", { x: "146", y: "70", width: "220", height: "16", rx: "8", fill: "#3D4450" }),
+        ReactMod.createElement("rect", { x: "146", y: "70", width: "158", height: "16", rx: "8", fill: "#1A9FFF" }),
+        ReactMod.createElement("circle", { cx: "304", cy: "78", r: "20", fill: "#FFFFFF" }),
+        ReactMod.createElement("rect", { x: "146", y: "122", width: "220", height: "16", rx: "8", fill: "#3D4450" }),
+        ReactMod.createElement("rect", { x: "146", y: "122", width: "62", height: "16", rx: "8", fill: "#1A9FFF" }),
+        ReactMod.createElement("circle", { cx: "208", cy: "130", r: "20", fill: "#FFFFFF" }),
+        ReactMod.createElement("rect", { x: "146", y: "174", width: "220", height: "16", rx: "8", fill: "#3D4450" }),
+        ReactMod.createElement("rect", { x: "146", y: "174", width: "128", height: "16", rx: "8", fill: "#1A9FFF" }),
+        ReactMod.createElement("circle", { cx: "274", cy: "182", r: "20", fill: "#FFFFFF" })
+      );
+    }
+
     if (modId === "rechargeables") {
       return ReactMod.createElement(
         "svg",
@@ -1369,7 +1417,7 @@
     if (restarts.includes("steamvr")) {
       return "SteamVR will briefly restart to apply driver/shader updates.";
     }
-    if (restarts.includes("dsp_service") || restarts.includes("slo") || restarts.includes("cheapdac")) {
+    if (restarts.includes("dsp_service") || restarts.includes("slo") || restarts.includes("cheapdac") || restarts.includes("arcturus")) {
       return "Only the updated background service(s) will restart. SteamVR will stay running.";
     }
     return "Cornice UI will refresh automatically without restarting SteamVR.";
@@ -1592,19 +1640,19 @@
   }
   window.__corniceOpenUpdateModal = openUpdateModal;
 
-  function RenderedUpdateNotification(props) {
-    const tag = props.tag;
+  function RenderedCorniceNotification(props) {
+    const ackKey = props.ackKey;
     ReactMod.useEffect(
       function () {
-        if (disposed || renderedUpdateTag === tag) return;
+        if (disposed || !ackKey || renderedNotifKeys.has(ackKey)) return;
         try {
           if (typeof window.__corniceNotifDispatched === "function") {
-            window.__corniceNotifDispatched(tag);
-            renderedUpdateTag = tag;
+            window.__corniceNotifDispatched(ackKey);
+            renderedNotifKeys.add(ackKey);
           }
         } catch (_) {}
       },
-      [tag]
+      [ackKey]
     );
     return props.element;
   }
@@ -1629,6 +1677,9 @@
           }
         };
         const TitleIconComp = custom.kind === "update" ? UpdateNotifTitleIcon : ModNotifTitleIcon;
+        const ackKey = !custom.preview
+          ? (custom.kind === "update" ? custom.tag : custom.ackKey || null)
+          : null;
         if (typeof p.title === "string" && typeof p.body === "string") {
           const toastIconClass = p.icon && p.icon.props && p.icon.props.className;
           const element = ReactMod.cloneElement(origResult, {
@@ -1638,10 +1689,10 @@
             body: custom.shortBody,
             onActivate: onActivate,
           });
-          if (!custom.preview && custom.kind === "update" && custom.tag) {
-            return ReactMod.createElement(RenderedUpdateNotification, {
+          if (ackKey) {
+            return ReactMod.createElement(RenderedCorniceNotification, {
               element: element,
-              tag: custom.tag,
+              ackKey: ackKey,
             });
           }
           return element;
@@ -1666,10 +1717,10 @@
             onActivate: onActivate,
             children: nextChildren,
           });
-          if (!custom.preview && custom.kind === "update" && custom.tag) {
-            return ReactMod.createElement(RenderedUpdateNotification, {
+          if (ackKey) {
+            return ReactMod.createElement(RenderedCorniceNotification, {
               element: element,
-              tag: custom.tag,
+              ackKey: ackKey,
             });
           }
           return element;
@@ -2062,6 +2113,115 @@
       });
   }
 
+  const NEW_MODULE_META = {
+    rechargeables: {
+      title: "Rechargeables",
+      description: "Calibrate controller battery readings for rechargeable Ni-MH AA cells.",
+    },
+    passtrue: {
+      title: "PassTrue",
+      description: "Fixes clipped passthrough colors when streaming from a Windows PC.",
+    },
+    slo: {
+      title: "Single-Link Operation",
+      description: "Improves Wi-Fi and dongle streaming stability.",
+    },
+    fixdacsleep: {
+      title: "Fix DAC Sleep",
+      description: "Keeps USB-C audio adapters connected after headset sleep.",
+    },
+    cheapdac: {
+      title: "I Have a Cheap DAC",
+      description: "Plays an inaudible 21 kHz tone to stop low-cost USB DACs from idling.",
+    },
+    "arcturus-tweaks": {
+      title: "Arcturus Tweaks",
+      description: "White balance controls, VR notification sizing, and live LED preview for Arcturus Camera Control.",
+    },
+  };
+
+  function openNewModulesModal(ids, ev, preview = false) {
+    if (disposed || !ReactMod || !Array.isArray(ids) || ids.length === 0) return;
+    const ownerWindow = getModalOwnerWindow(ev);
+    const items = ids.map(id => NEW_MODULE_META[id] || { title: id, description: "" });
+    const single = items.length === 1;
+    const strTitle = single ? "New Mod: " + items[0].title : "New Mods Available";
+    findModalApisAsync().then(function (ok) {
+      if (disposed || !ok || !ConfirmModalComp || !ShowModalFn) return;
+      const body = single
+        ? ReactMod.createElement(
+            ReactMod.Fragment,
+            null,
+            ReactMod.createElement(
+              "div",
+              null,
+              items[0].title + " was added in the latest Cornice update."
+            ),
+            items[0].description
+              ? ReactMod.createElement("div", { style: { marginTop: "6px", opacity: 0.9 } }, items[0].description)
+              : null,
+            ReactMod.createElement(
+              "div",
+              { style: { marginTop: "8px" } },
+              "Open Settings -> Cornice anytime to enable it."
+            )
+          )
+        : ReactMod.createElement(
+            ReactMod.Fragment,
+            null,
+            ReactMod.createElement("div", null, "New mods were added in the latest Cornice update:"),
+            items.map(function (item, idx) {
+              return ReactMod.createElement(
+                "div",
+                { key: ids[idx], style: { marginTop: "4px" } },
+                "• " + item.title + (item.description ? ": " + item.description : "")
+              );
+            }),
+            ReactMod.createElement(
+              "div",
+              { style: { marginTop: "8px" } },
+              "Open Settings -> Cornice anytime to enable them."
+            )
+          );
+      const modalEl = ReactMod.createElement(ConfirmModalComp, {
+        bAlertDialog: true,
+        strTitle: strTitle,
+        strDescription: body,
+        strOKButtonText: "OK",
+      });
+      if (!preview) {
+        removeCorniceNotifsFromTray(n => n.kind === "new-modules");
+      }
+      ShowModalFn(modalEl, ownerWindow, {
+        strTitle: strTitle,
+        bNeverPopOut: true,
+      });
+    });
+  }
+
+  function newModulesNotice(ids, preview = false) {
+    const clean = Array.isArray(ids) ? ids.filter(Boolean) : [];
+    const items = clean.map(id => NEW_MODULE_META[id] || { title: id, description: "" });
+    const single = items.length === 1;
+    const names = single
+      ? items[0].title
+      : new Intl.ListFormat("en").format(items.map(i => i.title));
+    const key = clean.join(",");
+    return {
+      id: "new-modules:" + key,
+      kind: "new-modules",
+      ackKey: "new-modules:" + key,
+      moduleId: single ? clean[0] : "core",
+      title: single ? "New Mod: " + items[0].title : "New Mods Available",
+      shortBody: single ? "Now available in Cornice settings." : names + " added to Cornice.",
+      body: single
+        ? items[0].title + " is now available. Open Settings -> Cornice to enable it."
+        : names + " are now available in Settings -> Cornice.",
+      replacePredicate: n => n.kind === "new-modules",
+      onActivate: ev => openNewModulesModal(clean, ev, preview),
+    };
+  }
+
   window.__corniceUpdateState = function (nextState) {
     if (disposed || !nextState || typeof nextState !== "object") return;
     window.__corniceState = nextState;
@@ -2080,6 +2240,9 @@
       removeOurUpdateFromTray();
     } else if (upd.showToast) {
       dispatchUpdateNotification(upd.offer, 120);
+    }
+    if (Array.isArray(nextState.newModules) && nextState.newModules.length > 0) {
+      dispatchCorniceNotification(newModulesNotice(nextState.newModules, false), 120);
     }
     evaluatePasstruePcStatus(nextState);
   };
@@ -2153,6 +2316,20 @@
     { data: "CA", label: "Canada" },
     { data: "JP", label: "Japan" },
     { data: "AU", label: "Australia" },
+  ];
+
+  const ARCTURUS_WB_MODE_OPTIONS = [
+    { data: "auto", label: "Auto (Stock)" },
+    { data: "tamed", label: "Tamed (3500 K - 5500 K)" },
+    { data: "manual", label: "Manual" },
+  ];
+
+  const ARCTURUS_NOTIF_SIZE_OPTIONS = [
+    { data: 35, label: "35% (Tiny)" },
+    { data: 50, label: "50% (Small)" },
+    { data: 75, label: "75% (Medium)" },
+    { data: 100, label: "100% (Stock)" },
+    { data: 120, label: "120% (Large)" },
   ];
 
   function renderSection(Section, title, children, style) {
@@ -2289,6 +2466,8 @@
     const sloCfg = slo.config || {};
     const fixdac = mods.fixdacsleep || {};
     const cheap = mods.cheapdac || {};
+    const arcturus = mods["arcturus-tweaks"] || {};
+    const arcturusActive = !!arcturus.loadedInCc;
     const upd = state.update || {};
     const offer = upd.offer || null;
     const updStatus = upd.status || null;
@@ -2322,6 +2501,11 @@
         id: "cheapdac", title: "I Have a Cheap DAC", mod: cheap,
         description: "Keep USB audio awake so short sounds play without fading in.",
         active: cheap.active,
+      },
+      {
+        id: "arcturus-tweaks", title: "Arcturus Tweaks", mod: arcturus,
+        description: "White balance controls, notification size, and live Holiday Mode LED preview.",
+        active: arcturusActive,
       },
     ];
 
@@ -2530,6 +2714,63 @@
       } else if (id === "cheapdac" && cheap.active) {
         rows.push(renderStatusField("USB audio", "A quiet 21 kHz tone keeps the adapter awake.",
           cheap.usbSink ? "Connected" : "Waiting for a USB DAC"));
+      } else if (id === "arcturus-tweaks") {
+        rows.push(renderStatusField("Arcturus Camera Control",
+          arcturus.appInstalled ? "Detected on this Steam Frame." : "Install Arcturus Vision Camera from Steam to use these tweaks.",
+          arcturus.appInstalled ? (arcturus.loadedInCc ? "Hook loaded" : "Installed") : "Not installed"));
+        if (arcturus.liveCctK) {
+          rows.push(renderStatusField("Live color temperature", "Current IMX616 white balance", arcturus.liveCctK + " K"));
+        }
+        const updateArcturus = patch => dispatch({ action: "set_arcturus_tweaks_config", ...patch });
+        const wbEnabled = arcturus.wbEnabled !== false;
+        const notifSizeEnabled = arcturus.notifSizeEnabled !== false;
+        const wbMode = ["tamed", "manual"].includes(arcturus.wbMode) ? arcturus.wbMode : "auto";
+        const wbKelvin = Number(arcturus.wbKelvin) || 4500;
+        const notifPct = Number(arcturus.notifSizePct) || 100;
+        const notifOpts = ARCTURUS_NOTIF_SIZE_OPTIONS.some(o => o.data === notifPct)
+          ? ARCTURUS_NOTIF_SIZE_OPTIONS
+          : [...ARCTURUS_NOTIF_SIZE_OPTIONS, { data: notifPct, label: notifPct + "%" }].sort((a, b) => a.data - b.data);
+        const featureRows = [
+          el(ToggleField, {
+            key: "arcturus-wb", label: "White balance controls",
+            description: "Override passthrough white balance and add Auto, Tamed, and Manual Kelvin controls inside Arcturus Camera Control.",
+            checked: wbEnabled, bottomSeparator: "standard",
+            onChange: value => updateArcturus({ wbEnabled: !!value }),
+          }),
+        ];
+        if (wbEnabled) {
+          featureRows.push(dropdown("arcturus-wb-mode", "White balance mode",
+            wbMode === "manual"
+              ? "Locked at " + wbKelvin + " K. Fine-tune temperature inside Arcturus Camera Control."
+              : "Tamed keeps Auto white balance between 3500 K and 5500 K to prevent orange or blue swings.",
+            ARCTURUS_WB_MODE_OPTIONS, wbMode,
+            value => updateArcturus({ wbMode: value })));
+        }
+        featureRows.push(el(ToggleField, {
+          key: "arcturus-notif-size", label: "Notification size slider",
+          description: "Resize Arcturus VR notifications and add a size slider under Night Vision Toggle in Arcturus Camera Control.",
+          checked: notifSizeEnabled, bottomSeparator: "standard",
+          onChange: value => updateArcturus({ notifSizeEnabled: !!value }),
+        }));
+        if (notifSizeEnabled) {
+          featureRows.push(dropdown("arcturus-notif-pct", "VR notification size",
+            "Scale all Arcturus Vision Camera HUD notifications (fine-tune from 20% to 120% in Camera Control).",
+            notifOpts, notifPct,
+            value => updateArcturus({ notifSizePct: value })));
+        }
+        featureRows.push(el(ToggleField, {
+          key: "arcturus-led-preview", label: "Holiday Mode live LED preview",
+          description: "Shows live front-camera LEDs inside Arcturus Camera Control.",
+          checked: arcturus.ledPreviewEnabled !== false, bottomSeparator: "standard",
+          onChange: value => updateArcturus({ ledPreviewEnabled: !!value }),
+        }));
+        if (wbEnabled) {
+          featureRows.push(actionRow("arcturus-reset", "Reset white balance",
+            "Return to stock Auto white balance.",
+            "Reset to Auto", () => updateArcturus({ wbMode: "auto", wbKelvin: 4500 }),
+            wbMode === "auto" && wbKelvin === 4500));
+        }
+        extras.push(renderSection(Section, "Camera Control features", featureRows));
       }
       return [renderSection(Section, title, rows), ...extras];
     }
