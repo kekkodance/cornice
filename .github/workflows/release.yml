@@ -7,6 +7,11 @@ on:
         description: 'Semantic version, for example 0.1.0 or 0.1.0-rc.1'
         required: true
         type: string
+      bump_core:
+        description: 'Force bumping and rebuilding Cornice Core even when core/ did not change'
+        required: false
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -22,9 +27,13 @@ jobs:
     outputs:
       version: ${{ steps.version.outputs.version }}
       tag: ${{ steps.version.outputs.tag }}
+      prev_tag: ${{ steps.core_check.outputs.prev_tag }}
+      bump_core: ${{ steps.core_check.outputs.bump_core }}
     steps:
       - name: Check out repository
         uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
 
       - name: Require signing key
         env:
@@ -63,6 +72,32 @@ jobs:
           "version=$version" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
           "tag=$tag" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
 
+      - name: Detect whether Cornice Core changed
+        id: core_check
+        shell: bash
+        env:
+          RELEASE_TAG: ${{ steps.version.outputs.tag }}
+          FORCE_BUMP_CORE: ${{ inputs.bump_core }}
+        run: |
+          if [[ "${RELEASE_TAG}" == *-* ]]; then
+            PREV_TAG="$(git describe --tags --abbrev=0 --match 'v*' HEAD 2>/dev/null || true)"
+          else
+            PREV_TAG="$(git describe --tags --abbrev=0 --match 'v*' --exclude='*-*' HEAD 2>/dev/null || true)"
+          fi
+          check_args=(--check-core-bump --prev-tag "${PREV_TAG}")
+          if [ "${FORCE_BUMP_CORE}" = "true" ]; then
+            check_args+=(--force)
+          fi
+          if python3 tools/set_release_version.py "${check_args[@]}"; then
+            BUMP_CORE=true
+            echo "Cornice Core changed (or forced); bumping and rebuilding core."
+          else
+            BUMP_CORE=false
+            echo "Cornice Core unchanged since ${PREV_TAG}; reusing signed core binary from ${PREV_TAG}."
+          fi
+          echo "prev_tag=${PREV_TAG}" >> "$GITHUB_OUTPUT"
+          echo "bump_core=${BUMP_CORE}" >> "$GITHUB_OUTPUT"
+
   frame:
     name: Build and test Steam Frame (aarch64)
     needs: prepare
@@ -72,6 +107,8 @@ jobs:
       CARGO_TERM_COLOR: always
       RUST_BACKTRACE: 1
       RELEASE_VERSION: ${{ needs.prepare.outputs.version }}
+      PREV_TAG: ${{ needs.prepare.outputs.prev_tag }}
+      BUMP_CORE: ${{ needs.prepare.outputs.bump_core }}
     steps:
       - name: Check out repository
         uses: actions/checkout@v7
@@ -100,8 +137,11 @@ jobs:
       - name: Sync release versions
         shell: bash
         run: |
-
-          python3 tools/set_release_version.py "$RELEASE_VERSION"
+          if [ "$BUMP_CORE" = "true" ]; then
+            python3 tools/set_release_version.py "$RELEASE_VERSION"
+          else
+            python3 tools/set_release_version.py --keep-core-version "$RELEASE_VERSION"
+          fi
 
       - name: Wait for Linux apt dependencies
         wait: linux-apt
@@ -116,7 +156,43 @@ jobs:
       - name: Build optimized aarch64 artifacts and record digests
         shell: bash
         run: |
-          make -j2 aarch64 bundles
+          if [ "$BUMP_CORE" = "true" ]; then
+            make -j2 aarch64 bundles
+          else
+            make -j2 aarch64-rechargeables aarch64-passtrue aarch64-fixdacsleep bundles
+            prev_dir="$(mktemp -d)"
+            trap 'rm -rf -- "$prev_dir"' EXIT
+            base="https://github.com/${GITHUB_REPOSITORY}/releases/download/${PREV_TAG}"
+            curl -fsSL --proto =https --tlsv1.2 "${base}/SHA256SUMS.txt" -o "$prev_dir/SHA256SUMS.txt"
+            curl -fsSL --proto =https --tlsv1.2 "${base}/SHA256SUMS.txt.sig" -o "$prev_dir/SHA256SUMS.txt.sig"
+            curl -fsSL --proto =https --tlsv1.2 "${base}/manifest.json" -o "$prev_dir/manifest.json"
+            curl -fsSL --proto =https --tlsv1.2 "${base}/cornice" -o "$prev_dir/cornice"
+            printf 'cornice %s\n' "$(cat .github/release-signing.pub)" > "$prev_dir/allowed_signers"
+            ssh-keygen -Y verify -f "$prev_dir/allowed_signers" -I cornice -n cornice-release \
+              -s "$prev_dir/SHA256SUMS.txt.sig" < "$prev_dir/SHA256SUMS.txt"
+            expected_header="# cornice ${GITHUB_REPOSITORY,,} ${PREV_TAG}"
+            if [ "$(head -n 1 "$prev_dir/SHA256SUMS.txt")" != "$expected_header" ]; then
+              echo "::error::Previous release SHA256SUMS header mismatch"
+              exit 1
+            fi
+            awk 'length($1)==64 && NF==2 && ($2=="manifest.json" || $2=="cornice") { print $1 "  " $2 }' \
+              "$prev_dir/SHA256SUMS.txt" > "$prev_dir/verify.sha256"
+            if [ "$(wc -l < "$prev_dir/verify.sha256")" -ne 2 ]; then
+              echo "::error::Previous release SHA256SUMS missing manifest.json or cornice"
+              exit 1
+            fi
+            (cd "$prev_dir" && sha256sum -c verify.sha256)
+            python3 - "$prev_dir/manifest.json" components.json <<'PY'
+          import json, sys
+          prev_m = json.loads(open(sys.argv[1], encoding="utf-8").read())
+          cur_c = json.loads(open(sys.argv[2], encoding="utf-8").read())
+          pv = prev_m["components"]["core"]["version"]
+          cv = cur_c["components"]["core"]["version"]
+          if pv != cv:
+              raise SystemExit(f"Previous release core version ({pv}) != components.json core version ({cv})")
+          PY
+            install -m 0755 "$prev_dir/cornice" dist/cornice
+          fi
           cp install.sh uninstall.sh status.sh dist/
           for so in dist/libframe_rechargeables.so dist/libVkLayer_frame_passtrue.so dist/libtypec_unbind_guard.so; do
             SYMS="$(readelf -Ws "$so")"
@@ -191,6 +267,7 @@ jobs:
     env:
       RELEASE_VERSION: ${{ needs.prepare.outputs.version }}
       RELEASE_TAG: ${{ needs.prepare.outputs.tag }}
+      BUMP_CORE: ${{ needs.prepare.outputs.bump_core }}
       EXPECTED_PC_SHA256: ${{ needs.passtrue-pc.outputs.sha256 }}
     steps:
       - name: Check out repository
@@ -223,7 +300,11 @@ jobs:
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          python3 tools/set_release_version.py "$RELEASE_VERSION"
+          if [ "$BUMP_CORE" = "true" ]; then
+            python3 tools/set_release_version.py "$RELEASE_VERSION"
+          else
+            python3 tools/set_release_version.py --keep-core-version "$RELEASE_VERSION"
+          fi
           if ! git diff --quiet core/Cargo.toml core/Cargo.lock components.json; then
             git add core/Cargo.toml core/Cargo.lock components.json
             git commit -m "Release ${RELEASE_TAG}"

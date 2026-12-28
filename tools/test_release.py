@@ -59,6 +59,55 @@ class ReleaseTests(unittest.TestCase):
             (dist / "status.sh").unlink()
             self.assertIn("Missing release artifact", generate("v" + version).stderr)
 
+    def test_module_only_release(self):
+        with tempfile.TemporaryDirectory() as work:
+            folder = Path(work)
+            (folder / "core").mkdir()
+            for name in ("core/Cargo.toml", "core/Cargo.lock", "components.json"):
+                shutil.copyfile(ROOT / name, folder / name)
+            orig_spec = json.loads((folder / "components.json").read_bytes())
+            orig_core = orig_spec["components"]["core"]["version"]
+            release_version = "9.8.7"
+            subprocess.run(
+                [sys.executable, ROOT / "tools/set_release_version.py",
+                 "--keep-core-version", release_version],
+                cwd=folder, check=True,
+            )
+            for name in ("core/Cargo.toml", "core/Cargo.lock"):
+                self.assertIn(f'version = "{orig_core}"', (folder / name).read_text())
+                self.assertNotIn(f'version = "{release_version}"', (folder / name).read_text())
+            spec = json.loads((folder / "components.json").read_bytes())
+            self.assertEqual(spec["cornice_version"], release_version)
+            self.assertEqual(spec["components"]["core"]["version"], orig_core)
+
+            dist = folder / "dist"
+            dist.mkdir()
+            files = [c["artifact"] for c in spec["components"].values()]
+            files += ["install.sh", "uninstall.sh", "status.sh", "cornice-passtrue-pc.zip"]
+            for name in files:
+                (dist / name).write_bytes(name.encode())
+
+            result = subprocess.run(
+                [sys.executable, ROOT / "tools/generate_manifest.py",
+                 "--repo", "kekkodance/cornice", "--tag", "v" + release_version],
+                cwd=folder, capture_output=True, text=True,
+            )
+            self.assertEqual(result.returncode, 0, result.stderr)
+            manifest = json.loads((dist / "manifest.json").read_bytes())
+            self.assertEqual(manifest["tag"], "v" + release_version)
+            self.assertEqual(manifest["components"]["core"]["version"], orig_core)
+
+            # Mismatched Cargo.toml vs components.json must fail --keep-core-version
+            spec["components"]["core"]["version"] = "0.0.1"
+            (folder / "components.json").write_bytes((json.dumps(spec, indent=2) + "\n").encode())
+            mismatch = subprocess.run(
+                [sys.executable, ROOT / "tools/set_release_version.py",
+                 "--keep-core-version", release_version],
+                cwd=folder, capture_output=True, text=True,
+            )
+            self.assertNotEqual(mismatch.returncode, 0)
+            self.assertIn("does not match", mismatch.stderr)
+
 
 if __name__ == "__main__":
     unittest.main()

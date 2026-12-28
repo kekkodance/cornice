@@ -69,8 +69,8 @@ def main() -> None:
 
     dist_dir = Path(args.dist)
     spec = json.loads(Path(args.components).read_text(encoding="utf-8"))
-    if args.tag != "v" + spec["cornice_version"] or spec["components"]["core"]["version"] != spec["cornice_version"]:
-        raise SystemExit("Release tag, core version and cornice_version must agree")
+    if args.tag != "v" + spec["cornice_version"]:
+        raise SystemExit("Release tag and cornice_version must agree")
     comps_out = {}
 
     artifact_order = ["manifest.json"]

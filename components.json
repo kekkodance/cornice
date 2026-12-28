@@ -26,7 +26,7 @@
     },
     "slo": {
       "name": "Single-Link Operation",
-      "version": "0.1.0",
+      "version": "0.1.1",
       "artifact": "cornice-slo.tar.gz",
       "restart": "slo",
       "scope": "root"
