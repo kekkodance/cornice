@@ -405,6 +405,7 @@ jobs:
           unset RELEASE_SIGNING_KEY
           printf 'cornice %s\n' "$(cat .github/release-signing.pub)" > "$signing_dir/allowed_signers"
 
+          rm -f -- dist/SHA256SUMS.txt.sig
           ssh-keygen -Y sign -f "$signing_dir/key" -n cornice-release dist/SHA256SUMS.txt
           ssh-keygen -Y verify -f "$signing_dir/allowed_signers" -I cornice \
             -n cornice-release -s dist/SHA256SUMS.txt.sig < dist/SHA256SUMS.txt
@@ -523,6 +524,7 @@ jobs:
           printf 'cornice %s\n' "$(cat .github/release-signing.pub)" > "$signing_dir/allowed_signers"
 
           for cf in "${SIGN_FILES[@]}"; do
+            rm -f -- "${cf}.sig"
             ssh-keygen -Y sign -f "$signing_dir/key" -n cornice-catalog "$cf"
             ssh-keygen -Y verify -f "$signing_dir/allowed_signers" -I cornice \
               -n cornice-catalog -s "${cf}.sig" < "$cf"
