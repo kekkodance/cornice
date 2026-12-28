@@ -712,7 +712,7 @@ static VKAPI_ATTR VkResult VKAPI_CALL passtrue_CreateDevice(
     dev_entry_t *slot = calloc(1, sizeof(*slot));
     if (!slot) return VK_ERROR_OUT_OF_HOST_MEMORY;
 
-    inst_entry_t inst_copy;
+    inst_entry_t inst_copy = {0};
     bool have_inst = false;
     if (physicalDevice != VK_NULL_HANDLE && check_is_vrcompositor()) {
         pthread_mutex_lock(&g_lock);
