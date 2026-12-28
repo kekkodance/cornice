@@ -14,13 +14,36 @@ Cornice combines `frame-rechargeables`, `frame-SLO`, `frame-fixDACsleep`, and `f
 
 ## Included Mods
 
-| | Mod | What it does |
-|:---:|---|---|
-| <img src="assets/modules/rechargeables.svg" width="36" height="36" alt="Rechargeables" /> | **[Rechargeables](https://github.com/kekkodance/frame-rechargeables)** | Remaps Steam Frame controller battery reporting for 1.2V Ni-MH AA cells. Live `Alkaline` / `Ni-MH` switching in both **Settings -> Cornice** and **Settings -> Controller -> Steam Frame Controllers**. |
-| <img src="assets/modules/passtrue.svg" width="36" height="36" alt="PassTrue" /> | **[PassTrue](https://github.com/kekkodance/frame-passtrue)** | Vulkan implicit layer fixing washed-out greens in Steam Link VR desktop passthrough *(pair with the Windows PC companion below)*. |
-| <img src="assets/modules/slo.svg" width="36" height="36" alt="Single-Link Operation" /> | **[Single-Link Operation](https://github.com/kekkodance/frame-SLO)** | Keeps the shared WCN7850 radio on one link during VR Link streaming, disables PCIe ASPM stalls on stream, filters UberLink MTU probes on `wlan0`, marks UDP 10400 uplink QoS (`DSCP CS5`), reloads `ath12k` after deep suspend, and overrides stock `rx_reorder_timeout=2,2,2,2`. |
-| <img src="assets/modules/fixdacsleep.svg" width="36" height="36" alt="Fix DAC Sleep" /> | **[Fix DAC Sleep](https://github.com/kekkodance/frame-fixDACsleep)** | Guards `dsp_service` Type-C unbind on battery sleep to avoid the SteamOS 0.5.12 kernel Oops and recovers passive USB-C splitters/DACs on wake. |
-| <img src="assets/modules/cheapdac.svg" width="36" height="36" alt="I Have a Cheap DAC" /> | **[I Have a Cheap DAC](https://github.com/kekkodance/frame-fixDACsleep)** | Plays an inaudible `21 kHz` (`-48 dBFS`) ultrasonic PipeWire keep-alive tone so USB DACs do not auto-mute between sounds. |
+<table>
+  <thead>
+    <tr>
+      <th>Mod</th>
+      <th>What it does</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td nowrap><a href="https://github.com/kekkodance/frame-rechargeables"><img src="assets/modules/rechargeables.svg" width="36" height="36" align="absmiddle" alt="Rechargeables" /></a>&nbsp;&nbsp;<strong><a href="https://github.com/kekkodance/frame-rechargeables">Rechargeables</a></strong></td>
+      <td>Remaps Steam Frame controller battery reporting for 1.2V Ni-MH AA cells. Live <code>Alkaline</code> / <code>Ni-MH</code> switching in both <strong>Settings -&gt; Cornice</strong> and <strong>Settings -&gt; Controller -&gt; Steam Frame Controllers</strong>.</td>
+    </tr>
+    <tr>
+      <td nowrap><a href="https://github.com/kekkodance/frame-passtrue"><img src="assets/modules/passtrue.svg" width="36" height="36" align="absmiddle" alt="PassTrue" /></a>&nbsp;&nbsp;<strong><a href="https://github.com/kekkodance/frame-passtrue">PassTrue</a></strong></td>
+      <td>Vulkan implicit layer fixing washed-out greens in Steam Link VR desktop passthrough <em>(pair with the Windows PC companion below)</em>.</td>
+    </tr>
+    <tr>
+      <td nowrap><a href="https://github.com/kekkodance/frame-SLO"><img src="assets/modules/slo.svg" width="36" height="36" align="absmiddle" alt="Single-Link Operation" /></a>&nbsp;&nbsp;<strong><a href="https://github.com/kekkodance/frame-SLO">Single-Link Operation</a></strong></td>
+      <td>Keeps the shared WCN7850 radio on one link during VR Link streaming, disables PCIe ASPM stalls on stream, filters UberLink MTU probes on <code>wlan0</code>, marks UDP 10400 uplink QoS (<code>DSCP CS5</code>), reloads <code>ath12k</code> after deep suspend, and overrides stock <code>rx_reorder_timeout=2,2,2,2</code>.</td>
+    </tr>
+    <tr>
+      <td nowrap><a href="https://github.com/kekkodance/frame-fixDACsleep"><img src="assets/modules/fixdacsleep.svg" width="36" height="36" align="absmiddle" alt="Fix DAC Sleep" /></a>&nbsp;&nbsp;<strong><a href="https://github.com/kekkodance/frame-fixDACsleep">Fix DAC Sleep</a></strong></td>
+      <td>Guards <code>dsp_service</code> Type-C unbind on battery sleep to avoid the USB-C DAC kernel crash and recovers passive USB-C splitters/DACs on wake.</td>
+    </tr>
+    <tr>
+      <td nowrap><a href="https://github.com/kekkodance/frame-fixDACsleep"><img src="assets/modules/cheapdac.svg" width="36" height="36" align="absmiddle" alt="I Have a Cheap DAC" /></a>&nbsp;&nbsp;<strong><a href="https://github.com/kekkodance/frame-fixDACsleep">I Have a Cheap DAC</a></strong></td>
+      <td>Plays an inaudible <code>21 kHz</code> (<code>-48 dBFS</code>) ultrasonic PipeWire keep-alive tone so USB DACs do not auto-mute between sounds.</td>
+    </tr>
+  </tbody>
+</table>
 
 ## Install
 

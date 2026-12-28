@@ -1,4 +1,4 @@
-﻿# Cornice: PassTrue Windows PC companion bootstrap.
+# Cornice: PassTrue Windows PC companion bootstrap.
 # Usage:
 #   irm https://raw.githubusercontent.com/kekkodance/cornice/main/install-passtrue-pc.ps1 | iex
 & {
