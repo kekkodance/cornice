@@ -54,7 +54,7 @@ Cornice combines my previously independent modifications into one installable pa
     </tr>
     <tr>
       <td align="center" nowrap><a href="modules/fresh-paint/README.md"><img src="assets/modules/fresh-paint.svg" width="56" height="56" alt="Fresh Paint" /></a><br /><strong><a href="modules/fresh-paint/README.md">Fresh Paint</a></strong></td>
-      <td>Restyles SteamVR's legacy <strong>VR Settings</strong> overlay to match SteamOS Settings, with authentic SteamOS sidebar icons, pill toggle switches, uniform cards, slider handle readouts, and Steam Back / Search / footer navigation bars.</td>
+      <td>Restyles the legacy <strong>VR Settings</strong> to match SteamOS Settings, with authentic SteamOS sidebar icons, pill toggle switches, uniform cards, slider handle readouts, and Steam Back / Search / footer navigation bars.</td>
     </tr>
   </tbody>
 </table>
