@@ -121,6 +121,7 @@ intptr_t VR_GetGenericInterface(const char *ver, int *peError) {
 
 #else
 
+#include <sys/stat.h>
 #include <sys/wait.h>
 #include <unistd.h>
 
@@ -221,12 +222,13 @@ int main(int argc, char **argv) {
 
     /* 9. vrpath with empty runtime array must not walk into subsequent keys */
     char tmp_cfg[256];
-    snprintf(tmp_cfg, sizeof(tmp_cfg), "/tmp/cornice_lf_cfg_%d", (int)getpid());
-    char cmd[512];
-    snprintf(cmd, sizeof(cmd), "mkdir -p %s/openvr", tmp_cfg);
-    assert(system(cmd) == 0);
+    char openvr_dir[288];
     char vrpath[320];
-    snprintf(vrpath, sizeof(vrpath), "%s/openvr/openvrpaths.vrpath", tmp_cfg);
+    snprintf(tmp_cfg, sizeof(tmp_cfg), "/tmp/cornice_lf_cfg_%d", (int)getpid());
+    snprintf(openvr_dir, sizeof(openvr_dir), "%s/openvr", tmp_cfg);
+    snprintf(vrpath, sizeof(vrpath), "%s/openvrpaths.vrpath", openvr_dir);
+    assert(mkdir(tmp_cfg, 0700) == 0);
+    assert(mkdir(openvr_dir, 0700) == 0);
     FILE *vf = fopen(vrpath, "wb");
     assert(vf != NULL);
     fputs("{\"config\":[\"/tmp\"],\"runtime\":[],\"log\":[\"/should/not/match\"]}\n", vf);
@@ -236,8 +238,9 @@ int main(int argc, char **argv) {
     /* Must not crash or load bogus path (falls back to /opt/steamvr or exits 2 if absent) */
     int rc_vrpath = run_helper(bin, "get", NULL, out, sizeof(out));
     assert(rc_vrpath == 0 || rc_vrpath == 2);
-    snprintf(cmd, sizeof(cmd), "rm -rf %s", tmp_cfg);
-    (void)system(cmd);
+    remove(vrpath);
+    rmdir(openvr_dir);
+    rmdir(tmp_cfg);
 
     remove(state_path);
     printf("test_laser_first: all assertions passed\n");
