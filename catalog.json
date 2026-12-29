@@ -23,6 +23,16 @@
       "scope": "user",
       "summary": "Consolidate module documentation into Cornice"
     },
+    "laser-first": {
+      "name": "Laser First",
+      "version": "0.1.0",
+      "tag": "laser-first-v0.1.0",
+      "artifact": "cornice-laser-first",
+      "sha256": "834a76a0920c32f3b01146afff25f025ae80cc9966bc468ffac47f0120838fb5",
+      "restart": "none",
+      "scope": "user",
+      "summary": "Avoid system() in test_laser_first.c for strict fortified builds; Add Laser First module to keep SteamVR laser pointer active in menus"
+    },
     "passtrue": {
       "name": "PassTrue",
       "version": "0.1.2",
