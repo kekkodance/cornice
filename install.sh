@@ -225,8 +225,8 @@ run_root_phase() {
         fi
     fi
 
-    # 2. Install Cornice system binary, PATH profile drop-in, SLO & Fix DAC Sleep payloads (all disabled by default)
-    install -d -m 0755 "$SYS_LIB/bin" "$SYS_SLO" "$SYS_FIXDAC" /etc/atomic-update.conf.d /etc/default /etc/systemd/system /etc/profile.d
+    # 2. Install Cornice system binary, PATH profile drop-ins, SLO & Fix DAC Sleep payloads (all disabled by default)
+    install -d -m 0755 "$SYS_LIB/bin" "$SYS_SLO" "$SYS_FIXDAC" /etc/atomic-update.conf.d /etc/default /etc/systemd/system /etc/profile.d /etc/bashrc.d
 
     atomic_install "$STAGE_DIR_ARG/cornice" "$SYS_BIN" 0755
     cat > "$STAGE_DIR_ARG/cornice-profile.sh" <<'EOF'
@@ -236,6 +236,7 @@ case ":${PATH}:" in
 esac
 EOF
     atomic_install "$STAGE_DIR_ARG/cornice-profile.sh" /etc/profile.d/cornice.sh 0644
+    atomic_install "$STAGE_DIR_ARG/cornice-profile.sh" /etc/bashrc.d/cornice.sh 0644
     atomic_install "$STAGE_DIR_ARG/uninstall.sh" "$SYS_LIB/uninstall.sh" 0755
     atomic_install "$STAGE_DIR_ARG/status.sh" "$SYS_LIB/status.sh" 0755
 
@@ -311,6 +312,7 @@ EOF
     cat > "$STAGE_DIR_ARG/cornice-atomic.conf" <<'EOF'
 # Preserve Cornice configuration, PATH profile, and units across SteamOS atomic updates.
 /etc/profile.d/cornice.sh
+/etc/bashrc.d/cornice.sh
 /etc/modprobe.d/ath12k.conf
 /etc/default/cornice-slo
 /etc/systemd/system/corniced.socket
@@ -1059,5 +1061,4 @@ if [ "$SLO_REBOOT_HINT" -eq 1 ]; then
     warn "Reboot once to apply the ath12k rx_reorder_timeout=0,0,0,0 override for Single-Link Operation."
 fi
 log "Open ${C_BOLD}Settings -> Cornice${C_RESET} on your Steam Frame to toggle and configure them."
-log "Terminal commands: ${C_DIM}cornice update${C_RESET}, ${C_DIM}cornice enable <mod>${C_RESET}, ${C_DIM}cornice status${C_RESET}"
 log "Uninstall all: ${C_DIM}${USER_SHARE}/uninstall.sh${C_RESET}"

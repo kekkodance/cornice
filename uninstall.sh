@@ -82,6 +82,7 @@ if [ "$ROOT_PHASE" -eq 1 ]; then
     fi
 
     rm -f -- /etc/profile.d/cornice.sh \
+             /etc/bashrc.d/cornice.sh \
              /etc/systemd/system/corniced.socket \
              /etc/systemd/system/sockets.target.wants/corniced.socket \
              /etc/systemd/system/corniced.service \
