@@ -5,13 +5,13 @@
   "components": {
     "core": {
       "name": "Cornice Core",
-      "version": "0.2.2",
-      "tag": "v0.2.2",
+      "version": "0.2.3",
+      "tag": "v0.2.3",
       "artifact": "cornice",
-      "sha256": "5b287d8ec6c410dd94f9dc5f17473994c8590b9b51e9e777116d7bac2e2e69da",
+      "sha256": "eae2ae20447e44ae3a8502fb4a2181c4481c9aaa061a85900b5153ae72d064a7",
       "restart": "ui",
       "scope": "core",
-      "summary": ""
+      "summary": "Add Fresh Paint module to restyle SteamVR VR Settings like SteamOS"
     },
     "rechargeables": {
       "name": "Rechargeables",
