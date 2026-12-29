@@ -1,10 +1,10 @@
 {
   "schema": 1,
-  "cornice_version": "0.2.2",
+  "cornice_version": "0.2.3",
   "components": {
     "core": {
       "name": "Cornice Core",
-      "version": "0.2.2",
+      "version": "0.2.3",
       "artifact": "cornice",
       "restart": "ui",
       "scope": "core"
