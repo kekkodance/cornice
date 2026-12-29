@@ -3,7 +3,7 @@
   <h1>Cornice<br /><sup><sup><sub><sub><i>(cor-NEE-cheh)</i></sub></sub></sup></sup></h1>
 </div>
 
-Mod manager and SteamOS Settings panel for Steam Frame.
+Unified Mod Manager that brings many Quality-of-Life improvements and fixes to Steam Frame.
 
 <img src="assets/cornice-settings.png" width="1078" alt="Cornice in SteamOS Settings" />
 
