@@ -1,23 +1,34 @@
 //! User-space module management: Rechargeables, PassTrue (Frame), I Have a Cheap DAC,
 //! and health-check-guarded SteamVR restart.
 
+use crate::json::{Json, JsonParser};
 use crate::state::{
     installed_passtrue_pc_version, merged_installed_versions, systemd_user_dir, user_config_dir,
     user_share_dir, write_atomic_bytes, write_atomic_file, ArcturusTweaksConfig,
-    ArcturusTweaksStatus, CheapDacStatus, FreshPaintStatus, PasstrueStatus, RechargeablesStatus,
+    ArcturusTweaksStatus, CheapDacStatus, FreshPaintStatus, LaserFirstStatus, PasstrueStatus,
+    RechargeablesStatus,
 };
 use std::env;
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::sync::Mutex;
 use std::thread;
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 const CHEAPDAC_TONE_SIZE: u64 = 48_000 * 10 * 4; // 10s, 48kHz stereo s16le
 
 pub fn rechargeables_so_path() -> PathBuf {
     user_share_dir().join("modules/rechargeables/libframe_rechargeables.so")
+}
+
+pub fn laser_first_bin_path() -> PathBuf {
+    user_share_dir().join("modules/laser-first/cornice-laser-first")
+}
+
+pub fn laser_first_enabled_path() -> PathBuf {
+    user_config_dir().join("laser-first/enabled")
 }
 
 pub fn fresh_paint_so_path() -> PathBuf {
@@ -572,6 +583,708 @@ pub fn read_rechargeables_status() -> RechargeablesStatus {
         enabled,
         loaded_in_vrserver,
         chemistry: read_chemistry().to_string(),
+        version,
+    }
+}
+
+/* ---- Laser First (dashboard.preferGamepadMode = false) ---- */
+
+const LASER_FIRST_MAX_SYNC_ATTEMPTS: u8 = 6;
+const LASER_FIRST_SYNC_RETRY_INTERVAL: Duration = Duration::from_secs(3);
+
+#[derive(Debug, Default)]
+struct LaserFirstSyncTracker {
+    pid: u32,
+    synced: bool,
+    attempts: u8,
+    last_attempt: Option<Instant>,
+}
+
+static LASER_FIRST_SYNC: Mutex<LaserFirstSyncTracker> = Mutex::new(LaserFirstSyncTracker {
+    pid: 0,
+    synced: false,
+    attempts: 0,
+    last_attempt: None,
+});
+
+fn mark_laser_first_synced(pid: u32) {
+    if let Ok(mut g) = LASER_FIRST_SYNC.lock() {
+        g.pid = pid;
+        g.synced = true;
+        g.attempts = 0;
+        g.last_attempt = None;
+    }
+}
+
+fn reset_laser_first_sync_tracker() {
+    if let Ok(mut g) = LASER_FIRST_SYNC.lock() {
+        g.pid = 0;
+        g.synced = false;
+        g.attempts = 0;
+        g.last_attempt = None;
+    }
+}
+
+fn runtime_dir_path() -> PathBuf {
+    if let Ok(rt) = env::var("XDG_RUNTIME_DIR") {
+        if !rt.is_empty() {
+            return PathBuf::from(rt);
+        }
+    }
+    #[cfg(unix)]
+    {
+        let uid = Command::new("id")
+            .arg("-u")
+            .output()
+            .ok()
+            .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())
+            .filter(|s| !s.is_empty())
+            .unwrap_or_else(|| "1000".to_string());
+        PathBuf::from(format!("/run/user/{uid}"))
+    }
+    #[cfg(not(unix))]
+    {
+        env::temp_dir()
+    }
+}
+
+fn laser_first_runtime_state_path() -> PathBuf {
+    runtime_dir_path().join("cornice-laser-first/state")
+}
+
+pub fn steamvr_vrsettings_path() -> PathBuf {
+    if let Ok(override_path) = env::var("CORNICE_STEAMVR_SETTINGS") {
+        if !override_path.is_empty() {
+            return PathBuf::from(override_path);
+        }
+    }
+    let config_root = env::var("XDG_CONFIG_HOME")
+        .ok()
+        .filter(|s| !s.is_empty())
+        .map(PathBuf::from)
+        .or_else(|| {
+            env::var("HOME")
+                .ok()
+                .filter(|s| !s.is_empty())
+                .map(|h| PathBuf::from(h).join(".config"))
+        })
+        .unwrap_or_else(|| PathBuf::from("/tmp"));
+
+    let vrpath = config_root.join("openvr/openvrpaths.vrpath");
+    if let Ok(text) = fs::read_to_string(&vrpath) {
+        if let Some(parsed) = JsonParser::parse(&text) {
+            if let Some(dir) = parsed
+                .get("config")
+                .and_then(Json::as_arr)
+                .and_then(|arr| arr.first())
+                .and_then(Json::as_str)
+                .filter(|s| !s.is_empty())
+            {
+                return PathBuf::from(dir).join("steamvr.vrsettings");
+            }
+        }
+    }
+    config_root.join("openvr/config/steamvr.vrsettings")
+}
+
+pub fn laser_first_is_enabled() -> bool {
+    fs::read_to_string(laser_first_enabled_path())
+        .map(|s| s.trim() == "1")
+        .unwrap_or(false)
+}
+
+#[derive(Debug, Clone)]
+struct JsonObjEntry {
+    key: String,
+    entry_start: usize,
+    entry_end: usize,
+    val_start: usize,
+    val_end: usize,
+}
+
+fn json_skip_ws(b: &[u8], pos: &mut usize) {
+    while *pos < b.len() && matches!(b[*pos], b' ' | b'\t' | b'\r' | b'\n') {
+        *pos += 1;
+    }
+}
+
+fn json_scan_string(b: &[u8], pos: &mut usize) -> Option<(usize, usize, String)> {
+    let start = *pos;
+    if b.get(*pos) != Some(&b'"') {
+        return None;
+    }
+    *pos += 1;
+    while *pos < b.len() {
+        let ch = b[*pos];
+        if ch == b'"' {
+            *pos += 1;
+            let raw = std::str::from_utf8(&b[start..*pos]).ok()?;
+            let decoded = JsonParser::parse(raw)?.as_str()?.to_owned();
+            return Some((start, *pos, decoded));
+        }
+        if ch == b'\\' {
+            *pos += 2;
+        } else {
+            *pos += 1;
+        }
+    }
+    None
+}
+
+fn json_scan_value(b: &[u8], pos: &mut usize, depth: usize) -> Option<(usize, usize)> {
+    if depth >= 128 {
+        return None;
+    }
+    json_skip_ws(b, pos);
+    let start = *pos;
+    let first = *b.get(*pos)?;
+    match first {
+        b'"' => {
+            let (_, end, _) = json_scan_string(b, pos)?;
+            Some((start, end))
+        }
+        b'{' => {
+            *pos += 1;
+            json_skip_ws(b, pos);
+            if b.get(*pos) == Some(&b'}') {
+                *pos += 1;
+                return Some((start, *pos));
+            }
+            loop {
+                json_skip_ws(b, pos);
+                json_scan_string(b, pos)?;
+                json_skip_ws(b, pos);
+                if b.get(*pos) != Some(&b':') {
+                    return None;
+                }
+                *pos += 1;
+                json_scan_value(b, pos, depth + 1)?;
+                json_skip_ws(b, pos);
+                match b.get(*pos)? {
+                    b',' => *pos += 1,
+                    b'}' => {
+                        *pos += 1;
+                        return Some((start, *pos));
+                    }
+                    _ => return None,
+                }
+            }
+        }
+        b'[' => {
+            *pos += 1;
+            json_skip_ws(b, pos);
+            if b.get(*pos) == Some(&b']') {
+                *pos += 1;
+                return Some((start, *pos));
+            }
+            loop {
+                json_scan_value(b, pos, depth + 1)?;
+                json_skip_ws(b, pos);
+                match b.get(*pos)? {
+                    b',' => *pos += 1,
+                    b']' => {
+                        *pos += 1;
+                        return Some((start, *pos));
+                    }
+                    _ => return None,
+                }
+            }
+        }
+        b't' => {
+            if b.get(*pos..*pos + 4) == Some(b"true") {
+                *pos += 4;
+                Some((start, *pos))
+            } else {
+                None
+            }
+        }
+        b'f' => {
+            if b.get(*pos..*pos + 5) == Some(b"false") {
+                *pos += 5;
+                Some((start, *pos))
+            } else {
+                None
+            }
+        }
+        b'n' => {
+            if b.get(*pos..*pos + 4) == Some(b"null") {
+                *pos += 4;
+                Some((start, *pos))
+            } else {
+                None
+            }
+        }
+        b'-' | b'0'..=b'9' => {
+            if b[*pos] == b'-' {
+                *pos += 1;
+            }
+            while *pos < b.len()
+                && matches!(b[*pos], b'0'..=b'9' | b'.' | b'e' | b'E' | b'+' | b'-')
+            {
+                *pos += 1;
+            }
+            Some((start, *pos))
+        }
+        _ => None,
+    }
+}
+
+fn json_scan_object_entries(b: &[u8], open_brace: usize) -> Option<(Vec<JsonObjEntry>, usize)> {
+    if b.get(open_brace) != Some(&b'{') {
+        return None;
+    }
+    let mut pos = open_brace + 1;
+    let mut entries = Vec::new();
+    json_skip_ws(b, &mut pos);
+    if b.get(pos) == Some(&b'}') {
+        return Some((entries, pos));
+    }
+    loop {
+        json_skip_ws(b, &mut pos);
+        let (key_start, _, key) = json_scan_string(b, &mut pos)?;
+        json_skip_ws(b, &mut pos);
+        if b.get(pos) != Some(&b':') {
+            return None;
+        }
+        pos += 1;
+        let (val_start, val_end) = json_scan_value(b, &mut pos, 1)?;
+        entries.push(JsonObjEntry {
+            key,
+            entry_start: key_start,
+            entry_end: val_end,
+            val_start,
+            val_end,
+        });
+        json_skip_ws(b, &mut pos);
+        match b.get(pos)? {
+            b',' => pos += 1,
+            b'}' => return Some((entries, pos)),
+            _ => return None,
+        }
+    }
+}
+
+pub fn parse_vrsettings_prefer_gamepad_mode(input: &str) -> Option<bool> {
+    let trimmed = input.strip_prefix('\u{FEFF}').unwrap_or(input);
+    let parsed = JsonParser::parse(trimmed)?;
+    let root = parsed.as_obj()?;
+    // Match SteamVR JsonCpp semantics: last duplicate key wins.
+    let dash = root
+        .iter()
+        .rev()
+        .find(|(k, _)| k == "dashboard")?
+        .1
+        .as_obj()?;
+    dash.iter()
+        .rev()
+        .find(|(k, _)| k == "preferGamepadMode")?
+        .1
+        .as_bool()
+}
+
+fn remove_object_entry(
+    input: &str,
+    open_brace: usize,
+    close_brace: usize,
+    entries: &[JsonObjEntry],
+    idx: usize,
+) -> String {
+    let mut s = String::with_capacity(input.len());
+    if entries.len() == 1 {
+        s.push_str(&input[..open_brace + 1]);
+        s.push_str(&input[close_brace..]);
+    } else if idx == 0 {
+        s.push_str(&input[..entries[0].entry_start]);
+        s.push_str(&input[entries[1].entry_start..]);
+    } else {
+        s.push_str(&input[..entries[idx - 1].entry_end]);
+        s.push_str(&input[entries[idx].entry_end..]);
+    }
+    s
+}
+
+/// Surgically updates or removes `"dashboard"."preferGamepadMode"` inside
+/// `steamvr.vrsettings` without re-serializing unrelated sections or floats.
+pub fn edit_vrsettings_prefer_gamepad_mode(
+    input: &str,
+    desired: Option<bool>,
+) -> Result<Option<String>, String> {
+    let (bom, body) = match input.strip_prefix('\u{FEFF}') {
+        Some(rest) => ("\u{FEFF}", rest),
+        None => ("", input),
+    };
+    if body.trim().is_empty() {
+        return match desired {
+            Some(v) => Ok(Some(format!(
+                "{bom}{{\n   \"dashboard\" : {{\n      \"preferGamepadMode\" : {}\n   }}\n}}\n",
+                if v { "true" } else { "false" }
+            ))),
+            None => Ok(None),
+        };
+    }
+
+    let bytes = body.as_bytes();
+    let mut pos = 0usize;
+    json_skip_ws(bytes, &mut pos);
+    let root_open = pos;
+    let (root_entries, root_close) = json_scan_object_entries(bytes, root_open)
+        .ok_or_else(|| "steamvr.vrsettings is not a valid JSON object".to_string())?;
+    let mut tail = root_close + 1;
+    json_skip_ws(bytes, &mut tail);
+    if tail != bytes.len() {
+        return Err("steamvr.vrsettings has trailing data after root object".into());
+    }
+
+    let out = if let Some(dash) = root_entries.iter().rev().find(|e| e.key == "dashboard") {
+        let Some((dash_entries, dash_close)) = json_scan_object_entries(bytes, dash.val_start)
+        else {
+            if desired.is_none() {
+                return Ok(None);
+            }
+            return Err("steamvr.vrsettings dashboard section is not a JSON object".into());
+        };
+        let matching: Vec<usize> = dash_entries
+            .iter()
+            .enumerate()
+            .filter_map(|(i, e)| (e.key == "preferGamepadMode").then_some(i))
+            .collect();
+
+        match (desired, matching.last().copied()) {
+            (Some(val), Some(last_idx)) => {
+                let lit = if val { "true" } else { "false" };
+                if matching.len() == 1
+                    && &body[dash_entries[last_idx].val_start..dash_entries[last_idx].val_end]
+                        == lit
+                {
+                    return Ok(None);
+                }
+                let target = &dash_entries[last_idx];
+                let mut cur = String::with_capacity(body.len() + 8);
+                cur.push_str(&body[..target.val_start]);
+                cur.push_str(lit);
+                cur.push_str(&body[target.val_end..]);
+                // Remove any earlier duplicate preferGamepadMode keys cleanly from back to front.
+                for &dup_idx in matching[..matching.len() - 1].iter().rev() {
+                    let b = cur.as_bytes();
+                    let (re, _) = json_scan_object_entries(b, root_open)
+                        .ok_or("steamvr.vrsettings re-scan failed")?;
+                    let d = re
+                        .iter()
+                        .rev()
+                        .find(|e| e.key == "dashboard")
+                        .ok_or("missing dashboard")?;
+                    let (de, dc) = json_scan_object_entries(b, d.val_start)
+                        .ok_or("steamvr.vrsettings dashboard re-scan failed")?;
+                    cur = remove_object_entry(&cur, d.val_start, dc, &de, dup_idx);
+                }
+                cur
+            }
+            (Some(val), None) => {
+                let lit = if val { "true" } else { "false" };
+                let mut s = String::with_capacity(body.len() + 48);
+                if let Some(last) = dash_entries.last() {
+                    s.push_str(&body[..last.entry_end]);
+                    s.push_str(",\n      \"preferGamepadMode\" : ");
+                    s.push_str(lit);
+                    s.push_str(&body[last.entry_end..]);
+                } else {
+                    s.push_str(&body[..dash.val_start + 1]);
+                    s.push_str("\n      \"preferGamepadMode\" : ");
+                    s.push_str(lit);
+                    s.push_str("\n   ");
+                    s.push_str(&body[dash_close..]);
+                }
+                s
+            }
+            (None, None) => return Ok(None),
+            (None, Some(_)) => {
+                let mut cur = body.to_string();
+                for &idx in matching.iter().rev() {
+                    let b = cur.as_bytes();
+                    let (re, _) = json_scan_object_entries(b, root_open)
+                        .ok_or("steamvr.vrsettings re-scan failed")?;
+                    let d = re
+                        .iter()
+                        .rev()
+                        .find(|e| e.key == "dashboard")
+                        .ok_or("missing dashboard")?;
+                    let (de, dc) = json_scan_object_entries(b, d.val_start)
+                        .ok_or("steamvr.vrsettings dashboard re-scan failed")?;
+                    cur = remove_object_entry(&cur, d.val_start, dc, &de, idx);
+                }
+                cur
+            }
+        }
+    } else {
+        match desired {
+            None => return Ok(None),
+            Some(val) => {
+                let lit = if val { "true" } else { "false" };
+                let mut s = String::with_capacity(body.len() + 80);
+                if let Some(last) = root_entries.last() {
+                    s.push_str(&body[..last.entry_end]);
+                    s.push_str(",\n   \"dashboard\" : {\n      \"preferGamepadMode\" : ");
+                    s.push_str(lit);
+                    s.push_str("\n   }");
+                    s.push_str(&body[last.entry_end..]);
+                } else {
+                    s.push_str(&body[..root_open + 1]);
+                    s.push_str("\n   \"dashboard\" : {\n      \"preferGamepadMode\" : ");
+                    s.push_str(lit);
+                    s.push_str("\n   }\n");
+                    s.push_str(&body[root_close..]);
+                }
+                s
+            }
+        }
+    };
+
+    if JsonParser::parse(&out).is_none() {
+        return Err("Refusing to write malformed steamvr.vrsettings update".into());
+    }
+    Ok(Some(if bom.is_empty() {
+        out
+    } else {
+        format!("{bom}{out}")
+    }))
+}
+
+fn update_vrsettings_file_offline(desired: Option<bool>) -> Result<(), String> {
+    let path = steamvr_vrsettings_path();
+    let existing = match fs::read_to_string(&path) {
+        Ok(s) => s,
+        Err(e) if e.kind() == io::ErrorKind::NotFound => String::new(),
+        Err(e) => return Err(format!("Failed to read {}: {e}", path.display())),
+    };
+    if let Some(updated) = edit_vrsettings_prefer_gamepad_mode(&existing, desired)? {
+        write_atomic_file(&path, ".steamvr.vrsettings.tmp", &updated)
+            .map_err(|e| format!("Failed to update {}: {e}", path.display()))?;
+    }
+    Ok(())
+}
+
+struct LaserFirstRuntimeState {
+    pid: u32,
+    prefer_gamepad_mode: bool,
+    applied_live: bool,
+}
+
+fn read_laser_first_runtime_state(expected_pid: u32) -> Option<LaserFirstRuntimeState> {
+    let text = fs::read_to_string(laser_first_runtime_state_path()).ok()?;
+    let mut pid: Option<u32> = None;
+    let mut prefer_gamepad: Option<bool> = None;
+    let mut applied_live = false;
+    for line in text.lines() {
+        if let Some((k, v)) = line.split_once('=') {
+            match k.trim() {
+                "pid" => pid = v.trim().parse().ok(),
+                "prefer_gamepad_mode" => match v.trim() {
+                    "true" => prefer_gamepad = Some(true),
+                    "false" => prefer_gamepad = Some(false),
+                    _ => {}
+                },
+                "applied_live" => applied_live = v.trim() == "1",
+                _ => {}
+            }
+        }
+    }
+    if pid == Some(expected_pid) {
+        Some(LaserFirstRuntimeState {
+            pid: expected_pid,
+            prefer_gamepad_mode: prefer_gamepad?,
+            applied_live,
+        })
+    } else {
+        None
+    }
+}
+
+fn write_laser_first_runtime_state(pid: u32, prefer_gamepad_mode: bool, applied_live: bool) {
+    let body = format!(
+        "pid={pid}\nprefer_gamepad_mode={}\napplied_live={}\n",
+        if prefer_gamepad_mode { "true" } else { "false" },
+        if applied_live { 1 } else { 0 }
+    );
+    let _ = write_atomic_file(&laser_first_runtime_state_path(), ".state.tmp", &body);
+}
+
+enum HelperOutcome {
+    Live(bool),
+    Offline,
+}
+
+fn run_laser_first_helper(op: &str) -> Result<HelperOutcome, String> {
+    let bin = laser_first_bin_path();
+    if !bin.is_file() {
+        return Ok(HelperOutcome::Offline);
+    }
+    let out = Command::new(&bin)
+        .args(["set", op])
+        .output()
+        .map_err(|e| format!("Failed to execute {}: {e}", bin.display()))?;
+    match out.status.code() {
+        Some(0) => {
+            let stdout = String::from_utf8_lossy(&out.stdout);
+            for line in stdout.lines() {
+                if let Some(val) = line.strip_prefix("preferGamepadMode=") {
+                    if val.trim() == "false" {
+                        return Ok(HelperOutcome::Live(false));
+                    }
+                    if val.trim() == "true" {
+                        return Ok(HelperOutcome::Live(true));
+                    }
+                }
+            }
+            Ok(HelperOutcome::Live(op != "false"))
+        }
+        Some(2) => Ok(HelperOutcome::Offline),
+        _ => {
+            let err = String::from_utf8_lossy(&out.stderr).trim().to_string();
+            Err(if err.is_empty() {
+                "Failed to update SteamVR preferGamepadMode setting.".into()
+            } else {
+                err
+            })
+        }
+    }
+}
+
+pub fn set_laser_first_enabled(enable: bool) -> Result<(), String> {
+    if enable && !laser_first_bin_path().is_file() {
+        return Err(format!(
+            "Laser First helper is not installed at {}",
+            laser_first_bin_path().display()
+        ));
+    }
+
+    let vr_pid = find_process_pid_by_comm("vrserver");
+    let helper_op = if enable { "false" } else { "remove" };
+    let live_res = if vr_pid.is_some() {
+        run_laser_first_helper(helper_op)?
+    } else {
+        HelperOutcome::Offline
+    };
+
+    match live_res {
+        HelperOutcome::Live(actual_prefer_gamepad) => {
+            if let Some(pid) = vr_pid {
+                write_laser_first_runtime_state(pid, actual_prefer_gamepad, true);
+                mark_laser_first_synced(pid);
+            }
+        }
+        HelperOutcome::Offline => {
+            // Never silently edit steamvr.vrsettings behind a running vrserver:
+            // vrserver does not reload the file and may overwrite it on shutdown.
+            if vr_pid.is_some() && find_process_pid_by_comm("vrserver").is_some() {
+                return Err(
+                    "SteamVR is still starting or did not respond to OpenVR settings. Try again in a moment."
+                        .into(),
+                );
+            }
+            update_vrsettings_file_offline(if enable { Some(false) } else { None })?;
+            let _ = fs::remove_file(laser_first_runtime_state_path());
+            reset_laser_first_sync_tracker();
+        }
+    }
+
+    if enable {
+        write_atomic_file(&laser_first_enabled_path(), ".enabled.tmp", "1\n")
+            .map_err(|e| format!("Failed to save Laser First state: {e}"))?;
+    } else {
+        let _ = remove_file_if_exists(&laser_first_enabled_path())?;
+    }
+    Ok(())
+}
+
+/// Ensures an enabled Laser First setting is applied to a newly started vrserver
+/// even if SteamVR previously crashed before flushing steamvr.vrsettings to disk.
+pub fn sync_laser_first_if_needed() {
+    if !laser_first_is_enabled() || !laser_first_bin_path().is_file() {
+        return;
+    }
+    let Some(pid) = find_process_pid_by_comm("vrserver") else {
+        reset_laser_first_sync_tracker();
+        return;
+    };
+
+    let should_try = {
+        let Ok(mut g) = LASER_FIRST_SYNC.lock() else {
+            return;
+        };
+        if g.pid != pid {
+            g.pid = pid;
+            g.synced = false;
+            g.attempts = 0;
+            g.last_attempt = None;
+        }
+        if g.synced || g.attempts >= LASER_FIRST_MAX_SYNC_ATTEMPTS {
+            return;
+        }
+        if g.last_attempt
+            .is_some_and(|t| t.elapsed() < LASER_FIRST_SYNC_RETRY_INTERVAL)
+        {
+            return;
+        }
+        true
+    };
+    if !should_try {
+        return;
+    }
+
+    let file_val = fs::read_to_string(steamvr_vrsettings_path())
+        .ok()
+        .and_then(|s| parse_vrsettings_prefer_gamepad_mode(&s));
+    let rt_ok = read_laser_first_runtime_state(pid)
+        .is_some_and(|st| st.pid == pid && !st.prefer_gamepad_mode);
+    if rt_ok || file_val == Some(false) {
+        mark_laser_first_synced(pid);
+        return;
+    }
+
+    if let Ok(mut g) = LASER_FIRST_SYNC.lock() {
+        g.attempts = g.attempts.saturating_add(1);
+        g.last_attempt = Some(Instant::now());
+    }
+    if let Ok(HelperOutcome::Live(actual)) = run_laser_first_helper("false") {
+        write_laser_first_runtime_state(pid, actual, true);
+        if !actual {
+            mark_laser_first_synced(pid);
+        }
+    }
+}
+
+pub fn read_laser_first_status() -> LaserFirstStatus {
+    let installed = laser_first_bin_path().is_file();
+    let enabled = laser_first_is_enabled();
+    let vr_pid = find_process_pid_by_comm("vrserver");
+    let vrserver_running = vr_pid.is_some();
+
+    let file_prefer_gamepad = fs::read_to_string(steamvr_vrsettings_path())
+        .ok()
+        .and_then(|s| parse_vrsettings_prefer_gamepad_mode(&s));
+
+    let rt = vr_pid.and_then(read_laser_first_runtime_state);
+    let (prefer_gamepad_mode, applied_live) = if let Some(st) = rt {
+        (st.prefer_gamepad_mode, st.applied_live)
+    } else {
+        let pref = file_prefer_gamepad.unwrap_or(true);
+        (pref, false)
+    };
+
+    let active = enabled && !prefer_gamepad_mode;
+    let versions = merged_installed_versions();
+    let version = versions
+        .get("laser-first")
+        .map(|e| e.version.clone())
+        .unwrap_or_default();
+
+    LaserFirstStatus {
+        installed,
+        enabled,
+        active,
+        prefer_gamepad_mode,
+        applied_live,
+        vrserver_running,
         version,
     }
 }
@@ -1254,5 +1967,122 @@ mod tests {
         assert_eq!(normalize_arcturus_wb_mode("TAMED"), "tamed");
         assert_eq!(normalize_arcturus_wb_mode("manual"), "manual");
         assert_eq!(normalize_arcturus_wb_mode("invalid"), "auto");
+    }
+
+    #[test]
+    fn test_vrsettings_prefer_gamepad_mode_surgical_edit() {
+        let sample = "{\n   \"GpuSpeed\" : {\n      \"gpuSpeedRenderTargetScale\" : 0.63999998569488525\n   },\n   \"XRStationaryReferenceCache\" : {\n      \"driverCVStationarySpace\" : \"{\\n   \\\"dashboard\\\" : { \\\"preferGamepadMode\\\" : true }\\n}\"\n   },\n   \"dashboard\" : {\n      \"lastAccessedExternalOverlayKey\" : \"gamescope.gamescope-0.window.55\"\n   },\n   \"steamvr\" : {\n      \"preferredRefreshRate\" : 90.000007629394531\n   }\n}\n";
+
+        // Stock file has no dashboard.preferGamepadMode override
+        assert_eq!(parse_vrsettings_prefer_gamepad_mode(sample), None);
+
+        // Enable Laser First -> adds preferGamepadMode: false without altering floats or escaped strings
+        let enabled = edit_vrsettings_prefer_gamepad_mode(sample, Some(false))
+            .expect("edit ok")
+            .expect("changed");
+        assert_eq!(parse_vrsettings_prefer_gamepad_mode(&enabled), Some(false));
+        assert!(enabled.contains("0.63999998569488525"));
+        assert!(enabled.contains("90.000007629394531"));
+        assert!(enabled.contains(r#"\"dashboard\" : { \"preferGamepadMode\" : true }"#));
+
+        // Re-applying same value is a no-op
+        assert_eq!(
+            edit_vrsettings_prefer_gamepad_mode(&enabled, Some(false)).expect("noop ok"),
+            None
+        );
+
+        // Removing reverts byte-for-byte back to original sample
+        let reverted = edit_vrsettings_prefer_gamepad_mode(&enabled, None)
+            .expect("revert ok")
+            .expect("changed");
+        assert_eq!(reverted, sample);
+
+        // Empty file creates a minimal valid JSON object
+        let created = edit_vrsettings_prefer_gamepad_mode("", Some(false))
+            .expect("create ok")
+            .expect("changed");
+        assert_eq!(parse_vrsettings_prefer_gamepad_mode(&created), Some(false));
+
+        // Removing sole key in dashboard leaves valid empty object
+        let emptied = edit_vrsettings_prefer_gamepad_mode(&created, None)
+            .expect("empty ok")
+            .expect("changed");
+        assert_eq!(parse_vrsettings_prefer_gamepad_mode(&emptied), None);
+        assert!(JsonParser::parse(&emptied).is_some());
+
+        // Missing dashboard section inserts one cleanly
+        let no_dash = "{\n   \"steamvr\" : {\n      \"sharpening\" : true\n   }\n}\n";
+        let added_dash = edit_vrsettings_prefer_gamepad_mode(no_dash, Some(false))
+            .expect("add dash ok")
+            .expect("changed");
+        assert_eq!(
+            parse_vrsettings_prefer_gamepad_mode(&added_dash),
+            Some(false)
+        );
+        assert_eq!(
+            JsonParser::parse(&added_dash)
+                .unwrap()
+                .get("steamvr")
+                .unwrap()
+                .get("sharpening")
+                .unwrap()
+                .as_bool(),
+            Some(true)
+        );
+
+        // Removing first key when dashboard has two keys keeps the second cleanly
+        let first_key = "{\n   \"dashboard\" : {\n      \"preferGamepadMode\" : false,\n      \"lastAccessedExternalOverlayKey\" : \"foo\"\n   }\n}\n";
+        let kept_second = edit_vrsettings_prefer_gamepad_mode(first_key, None)
+            .expect("remove first ok")
+            .expect("changed");
+        assert_eq!(parse_vrsettings_prefer_gamepad_mode(&kept_second), None);
+        assert_eq!(
+            JsonParser::parse(&kept_second)
+                .unwrap()
+                .get("dashboard")
+                .unwrap()
+                .get("lastAccessedExternalOverlayKey")
+                .unwrap()
+                .as_str(),
+            Some("foo")
+        );
+
+        // UTF-8 BOM is preserved and handled cleanly
+        let bom_input =
+            "\u{FEFF}{\n   \"dashboard\" : {\n      \"preferGamepadMode\" : true\n   }\n}\n";
+        assert_eq!(parse_vrsettings_prefer_gamepad_mode(bom_input), Some(true));
+        let bom_edited = edit_vrsettings_prefer_gamepad_mode(bom_input, Some(false))
+            .expect("bom edit ok")
+            .expect("changed");
+        assert!(bom_edited.starts_with('\u{FEFF}'));
+        assert_eq!(
+            parse_vrsettings_prefer_gamepad_mode(&bom_edited),
+            Some(false)
+        );
+
+        // Duplicate preferGamepadMode keys use last-key-wins on read and deduplicate on write/remove
+        let dup = "{\n   \"dashboard\" : {\n      \"preferGamepadMode\" : false,\n      \"preferGamepadMode\" : true\n   }\n}\n";
+        assert_eq!(parse_vrsettings_prefer_gamepad_mode(dup), Some(true));
+        let dup_fixed = edit_vrsettings_prefer_gamepad_mode(dup, Some(false))
+            .expect("dup edit ok")
+            .expect("changed");
+        assert_eq!(
+            parse_vrsettings_prefer_gamepad_mode(&dup_fixed),
+            Some(false)
+        );
+        assert_eq!(dup_fixed.matches("preferGamepadMode").count(), 1);
+        let dup_removed = edit_vrsettings_prefer_gamepad_mode(dup, None)
+            .expect("dup remove ok")
+            .expect("changed");
+        assert_eq!(parse_vrsettings_prefer_gamepad_mode(&dup_removed), None);
+        assert_eq!(dup_removed.matches("preferGamepadMode").count(), 0);
+
+        // Non-object dashboard does not block disable (None), but still rejects enable (Some)
+        let null_dash = "{\n   \"dashboard\" : null\n}\n";
+        assert_eq!(
+            edit_vrsettings_prefer_gamepad_mode(null_dash, None).expect("disable ok"),
+            None
+        );
+        assert!(edit_vrsettings_prefer_gamepad_mode(null_dash, Some(false)).is_err());
     }
 }

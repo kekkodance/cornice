@@ -40,6 +40,15 @@
           chemistry: "nimh",
           version: "",
         },
+        "laser-first": {
+          installed: false,
+          enabled: false,
+          active: false,
+          preferGamepadMode: true,
+          appliedLive: false,
+          vrserverRunning: false,
+          version: "",
+        },
         passtrue: {
           installed: false,
           enabled: false,
@@ -962,10 +971,13 @@
 
   /* Standard per-module notification logo renderer: Cornice updates use the Cornice logo;
    * any mod-originated notification uses that mod's own logo automatically. */
+  let notifLogoSeq = 0;
   function NotifLogo(props) {
     const isToast = !!(props && props.isToast);
     const modId = props && props.moduleId ? props.moduleId : "cornice";
-    const sfx = props?.settings ? "settings" : isToast ? "t" : "q";
+    const uidRef = ReactMod.useRef(null);
+    if (uidRef.current === null) uidRef.current = ++notifLogoSeq;
+    const sfx = (props?.settings ? "s" : isToast ? "t" : "q") + "-" + uidRef.current;
     const svgStyle = {
       width: "100%",
       height: "100%",
@@ -1184,6 +1196,55 @@
           strokeLinejoin: "round",
         }),
         ReactMod.createElement("rect", { x: "240", y: "160", width: "32", height: "58", rx: "12", fill: "#FFFFFF" })
+      );
+    }
+
+    if (modId === "laser-first") {
+      const rayId = "cornice-lf-ray-" + sfx;
+      const haloId = "cornice-lf-halo-" + sfx;
+      return ReactMod.createElement(
+        "svg",
+        { xmlns: "http://www.w3.org/2000/svg", viewBox: "44 44 424 424", fill: "none", style: svgStyle },
+        ReactMod.createElement(
+          "defs",
+          null,
+          ReactMod.createElement(
+            "linearGradient",
+            { id: rayId, x1: "281", y1: "215", x2: "360", y2: "128", gradientUnits: "userSpaceOnUse" },
+            ReactMod.createElement("stop", { offset: "0%", stopColor: "#FFFFFF", stopOpacity: "1" }),
+            ReactMod.createElement("stop", { offset: "52%", stopColor: "#EBF5FA", stopOpacity: "0.88" }),
+            ReactMod.createElement("stop", { offset: "100%", stopColor: "#6DBAD8", stopOpacity: "0" })
+          ),
+          ReactMod.createElement(
+            "radialGradient",
+            { id: haloId, cx: "382", cy: "103", r: "58", gradientUnits: "userSpaceOnUse" },
+            ReactMod.createElement("stop", { offset: "72%", stopColor: "#FFFFFF", stopOpacity: "0.22" }),
+            ReactMod.createElement("stop", { offset: "100%", stopColor: "#FFFFFF", stopOpacity: "0" })
+          )
+        ),
+        ReactMod.createElement(
+          "g",
+          { transform: "translate(4, 12)" },
+          ReactMod.createElement("circle", { cx: "382", cy: "103", r: "58", fill: "url(#" + haloId + ")" }),
+          ReactMod.createElement("polygon", {
+            points: "273.5,212.2 284.9,222.5 364.2,131.1 356.2,123.9",
+            fill: "url(#" + rayId + ")",
+          }),
+          ReactMod.createElement("circle", {
+            cx: "382",
+            cy: "103",
+            r: "45",
+            fill: "#292D32",
+            stroke: "#5A6674",
+            strokeWidth: "2.5",
+          }),
+          ReactMod.createElement("circle", { cx: "382", cy: "103", r: "28", fill: "#6DBAD8" }),
+          ReactMod.createElement(
+            "g",
+            { transform: "rotate(42 184 320) translate(98, 174) scale(0.75)" },
+            ReactMod.createElement("path", { d: RECH_RIGHT_CTRL_PATH, fill: "#FFFFFF" })
+          )
+        )
       );
     }
 
@@ -1534,7 +1595,10 @@
     if (restarts.includes("dsp_service") || restarts.includes("slo") || restarts.includes("cheapdac") || restarts.includes("arcturus")) {
       return "Only the updated background service(s) will restart. SteamVR will stay running.";
     }
-    return "Cornice UI will refresh automatically without restarting SteamVR.";
+    if (restarts.includes("ui")) {
+      return "Cornice UI will refresh automatically without restarting SteamVR.";
+    }
+    return "No SteamVR restart is required.";
   }
 
   function formatOfferSummary(offer) {
@@ -2232,6 +2296,10 @@
       title: "Rechargeables",
       description: "Calibrate controller battery readings for rechargeable Ni-MH AA cells.",
     },
+    "laser-first": {
+      title: "Laser First",
+      description: "Keeps the controller laser pointer active in SteamOS menus without clicking the grips.",
+    },
     passtrue: {
       title: "PassTrue",
       description: "Fixes clipped passthrough colors when streaming from a Windows PC.",
@@ -2580,6 +2648,7 @@
 
     const mods = state.modules || {};
     const rech = mods.rechargeables || {};
+    const laserFirst = mods["laser-first"] || {};
     const pt = mods.passtrue || {};
     const slo = mods.slo || {};
     const sloCfg = slo.config || {};
@@ -2600,6 +2669,11 @@
         description: "Match controller battery readings to your AA battery type.",
         pending: !!rech.enabled !== !!rech.loadedInVrserver,
         active: rech.loadedInVrserver,
+      },
+      {
+        id: "laser-first", title: "Laser First", mod: laserFirst,
+        description: "Keep the controller laser pointer active in menus without clicking grips.",
+        active: !!laserFirst.active,
       },
       {
         id: "passtrue", title: "PassTrue", mod: pt,
@@ -2815,6 +2889,27 @@
           "This also changes the battery type in Controller settings.",
           CHEMISTRY_OPTIONS, rech.chemistry === "alkaline" ? "alkaline" : "nimh",
           value => dispatch({ action: "set_chemistry", value })));
+      } else if (id === "laser-first") {
+        const prefGamepad = laserFirst.preferGamepadMode !== false;
+        rows.push(renderStatusField("Default input mode",
+          "Preferred controller interaction in SteamOS menus.",
+          prefGamepad ? "Gamepad (stock)" : "Laser pointer"));
+        rows.push(renderStatusField("SteamVR setting",
+          "dashboard.preferGamepadMode",
+          prefGamepad ? "true (stock default)" : "false"));
+        let syncText;
+        if (!laserFirst.enabled) {
+          syncText = laserFirst.vrserverRunning && laserFirst.appliedLive
+            ? "Reverted live" : "Stock default";
+        } else if (laserFirst.vrserverRunning) {
+          syncText = laserFirst.appliedLive ? "Applied live"
+            : (prefGamepad ? "Pending sync" : "Loaded from steamvr.vrsettings");
+        } else {
+          syncText = prefGamepad ? "Not applied yet" : "Saved to steamvr.vrsettings";
+        }
+        rows.push(renderStatusField("Live sync",
+          "Applies without restarting SteamVR.",
+          syncText));
       } else if (id === "passtrue") {
         const pcStatus = !pt.enabled || !pt.loadedInVrcompositor ? "Inactive"
           : pt.pcStatus === "active" ? "Detected"

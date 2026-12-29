@@ -6,7 +6,7 @@
 //!   cornice update [TAG]        Check for and install signed component updates from the terminal
 //!   cornice enable MOD [...]    Enable one or more modules from the terminal
 //!   cornice disable MOD [...]   Disable one or more modules from the terminal
-//!   cornice status              Show status across all 7 modules
+//!   cornice status              Show status across all 8 modules
 //!   cornice update-worker TAG   Apply a signed per-component delta update under flock (user)
 //!   cornice gen-tone PATH       Generate the 10-second 21 kHz -48 dBFS stereo PCM tone file
 //!   cornice version             Print installed Cornice version
@@ -37,10 +37,11 @@ use crate::updater::{
 use crate::user_mods::{
     dismiss_passtrue_pc_host, generate_ultrasonic_tone, normalize_arcturus_wb_mode,
     read_arcturus_tweaks_config, read_arcturus_tweaks_status, read_cheapdac_status, read_chemistry,
-    read_fresh_paint_status, read_passtrue_status, read_rechargeables_status, restart_steamvr,
-    round_arcturus_kelvin, round_arcturus_notif_pct, set_arcturus_tweaks_enabled,
-    set_cheapdac_enabled, set_fresh_paint_enabled, set_passtrue_enabled, set_rechargeables_enabled,
-    write_arcturus_tweaks_config, write_chemistry,
+    read_fresh_paint_status, read_laser_first_status, read_passtrue_status,
+    read_rechargeables_status, restart_steamvr, round_arcturus_kelvin, round_arcturus_notif_pct,
+    set_arcturus_tweaks_enabled, set_cheapdac_enabled, set_fresh_paint_enabled,
+    set_laser_first_enabled, set_passtrue_enabled, set_rechargeables_enabled,
+    sync_laser_first_if_needed, write_arcturus_tweaks_config, write_chemistry,
 };
 use std::env;
 use std::io::{self, Write};
@@ -213,7 +214,9 @@ impl SteamContext {
     }
 
     fn build_state_json(&mut self, update_state: &SharedUpdateState) -> io::Result<(String, bool)> {
+        sync_laser_first_if_needed();
         let rech = read_rechargeables_status();
+        let lf = read_laser_first_status();
         let pt = read_passtrue_status();
         let cheap = read_cheapdac_status();
         let arcturus = read_arcturus_tweaks_status();
@@ -254,6 +257,9 @@ impl SteamContext {
         if rech.enabled {
             enabled_modules.insert("rechargeables".to_string());
         }
+        if lf.enabled {
+            enabled_modules.insert("laser-first".to_string());
+        }
         if pt.enabled {
             enabled_modules.insert("passtrue".to_string());
         }
@@ -276,6 +282,9 @@ impl SteamContext {
         let mut installed_modules = std::collections::BTreeSet::new();
         if rech.installed {
             installed_modules.insert("rechargeables".to_string());
+        }
+        if lf.installed {
+            installed_modules.insert("laser-first".to_string());
         }
         if pt.installed {
             installed_modules.insert("passtrue".to_string());
@@ -392,6 +401,7 @@ impl SteamContext {
                 "modules",
                 obj(vec![
                     ("rechargeables", rech.to_json()),
+                    ("laser-first", lf.to_json()),
                     ("passtrue", pt.to_json()),
                     ("slo", root.slo.to_json()),
                     ("fixdacsleep", root.fixdacsleep.to_json()),
@@ -451,6 +461,10 @@ impl SteamContext {
             "set_chemistry" => {
                 let chem = req.get("value").and_then(Json::as_str).unwrap_or("nimh");
                 write_chemistry(chem).map(|_| ())
+            }
+            "set_laser-first_enabled" => {
+                let enabled = req.get("enabled").and_then(Json::as_bool).unwrap_or(false);
+                set_laser_first_enabled(enabled)
             }
             "set_passtrue_enabled" => {
                 let enabled = req.get("enabled").and_then(Json::as_bool).unwrap_or(false);
@@ -954,6 +968,7 @@ fn run_cli_update(explicit_tag: Option<&str>) -> Result<(), String> {
 fn normalize_module_name(raw: &str) -> Option<&'static str> {
     match raw.trim().to_ascii_lowercase().as_str() {
         "rechargeables" | "frame-rechargeables" => Some("rechargeables"),
+        "laser-first" | "laserfirst" | "laser_first" | "laser" => Some("laser-first"),
         "passtrue" | "frame-passtrue" => Some("passtrue"),
         "slo" | "frame-slo" | "single-link-operation" => Some("slo"),
         "fixdacsleep" | "frame-fixdacsleep" | "fix-dac-sleep" => Some("fixdacsleep"),
@@ -1008,7 +1023,7 @@ fn run_cli_toggle(enable: bool, raw_args: &[String]) -> Result<(), String> {
             }
             let Some(canonical) = normalize_module_name(trimmed) else {
                 return Err(format!(
-                    "Unknown module '{trimmed}'. Valid modules: rechargeables, passtrue, slo, fixdacsleep, cheapdac, arcturus-tweaks, fresh-paint."
+                    "Unknown module '{trimmed}'. Valid modules: rechargeables, laser-first, passtrue, slo, fixdacsleep, cheapdac, arcturus-tweaks, fresh-paint."
                 ));
             };
             if !mods.contains(&canonical) {
@@ -1020,7 +1035,7 @@ fn run_cli_toggle(enable: bool, raw_args: &[String]) -> Result<(), String> {
     if mods.is_empty() {
         let verb = if enable { "enable" } else { "disable" };
         return Err(format!(
-            "Usage: cornice {verb} [--no-restart] <rechargeables|passtrue|slo|fixdacsleep|cheapdac|arcturus-tweaks|fresh-paint> [...]"
+            "Usage: cornice {verb} [--no-restart] <rechargeables|laser-first|passtrue|slo|fixdacsleep|cheapdac|arcturus-tweaks|fresh-paint> [...]"
         ));
     }
 
@@ -1032,6 +1047,10 @@ fn run_cli_toggle(enable: bool, raw_args: &[String]) -> Result<(), String> {
                 set_rechargeables_enabled(enable)?;
                 needs_steamvr_restart = true;
                 println!("[cornice] {action_past} Rechargeables.");
+            }
+            "laser-first" => {
+                set_laser_first_enabled(enable)?;
+                println!("[cornice] {action_past} Laser First.");
             }
             "passtrue" => {
                 set_passtrue_enabled(enable)?;
@@ -1177,6 +1196,9 @@ mod tests {
             Some("arcturus-tweaks")
         );
         assert_eq!(normalize_module_name("arcturus"), Some("arcturus-tweaks"));
+        assert_eq!(normalize_module_name("laser-first"), Some("laser-first"));
+        assert_eq!(normalize_module_name("LaserFirst"), Some("laser-first"));
+        assert_eq!(normalize_module_name("laser"), Some("laser-first"));
         assert_eq!(normalize_module_name("fresh-paint"), Some("fresh-paint"));
         assert_eq!(normalize_module_name("FreshPaint"), Some("fresh-paint"));
         assert_eq!(normalize_module_name("vr-settings"), Some("fresh-paint"));
@@ -1203,6 +1225,8 @@ mod tests {
         assert!(script.contains("ClientComm.GetAllClientLogonInfo#1"));
         assert!(script.contains("dismiss_passtrue_pc_host"));
         assert!(script.contains("Rechargeables"));
+        assert!(script.contains("Laser First"));
+        assert!(script.contains("laser-first"));
         assert!(script.contains("Arcturus Tweaks"));
         assert!(script.contains("set_arcturus_tweaks_config"));
         assert!(script.contains("Fresh Paint"));

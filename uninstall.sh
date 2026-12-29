@@ -141,6 +141,15 @@ systemctl_user stop cornice-updater.service 2>/dev/null || true
 systemctl_user disable --now cornice-ui.service 2>/dev/null || true
 systemctl_user disable --now cornice-cheapdac.service 2>/dev/null || true
 
+if [ -f "${USER_CONFIG}/laser-first/enabled" ]; then
+    log "Restoring stock SteamVR dashboard gamepad-first default..."
+    if [ -x /var/lib/cornice/bin/cornice ]; then
+        /var/lib/cornice/bin/cornice disable --no-restart laser-first >/dev/null 2>&1 || true
+    elif [ -x "${USER_SHARE}/modules/laser-first/cornice-laser-first" ]; then
+        "${USER_SHARE}/modules/laser-first/cornice-laser-first" set remove >/dev/null 2>&1 || true
+    fi
+fi
+
 if [ -e "$STEAMVR_DROPIN" ] || [ -L "$STEAMVR_DROPIN" ] || \
    [ -e "$STEAMVR_DROPIN_LEGACY" ] || [ -L "$STEAMVR_DROPIN_LEGACY" ]; then
     rm -f -- "$STEAMVR_DROPIN" "$STEAMVR_DROPIN_LEGACY"
@@ -183,6 +192,7 @@ fi
 
 rm -rf -- "$USER_SHARE" "$USER_CONFIG" "$USER_STATE" \
           "${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/frame-passtrue" \
+          "${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/cornice-laser-first" \
           "${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/cornice-arcturus-wb" \
           "${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/cornice-fresh-paint"
 

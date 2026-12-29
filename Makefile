@@ -13,14 +13,14 @@ AARCH64_CFLAGS := $(COMMON_CFLAGS) $(AARCH64_CPU_FLAG)
 
 COMMIT := $(shell git log -1 --format=%h --abbrev=12 -- modules/passtrue/frame modules/passtrue/version.h 2>/dev/null || echo local)
 
-.PHONY: all aarch64 aarch64-core aarch64-rechargeables aarch64-passtrue aarch64-fixdacsleep aarch64-arcturus-tweaks aarch64-fresh-paint bundles test clean
+.PHONY: all aarch64 aarch64-core aarch64-rechargeables aarch64-laser-first aarch64-passtrue aarch64-fixdacsleep aarch64-arcturus-tweaks aarch64-fresh-paint bundles test clean
 
 all: aarch64 bundles
 
 dist:
 	mkdir -p dist
 
-aarch64: aarch64-core aarch64-rechargeables aarch64-passtrue aarch64-fixdacsleep aarch64-arcturus-tweaks aarch64-fresh-paint
+aarch64: aarch64-core aarch64-rechargeables aarch64-laser-first aarch64-passtrue aarch64-fixdacsleep aarch64-arcturus-tweaks aarch64-fresh-paint
 
 aarch64-core: | dist
 	cd core && cargo build --locked --release --target aarch64-unknown-linux-musl
@@ -32,6 +32,13 @@ aarch64-rechargeables: | dist
 		-Wl,--as-needed -Wl,--gc-sections -Wl,-O1 -Wl,-z,max-page-size=4096 -Wl,--strip-all \
 		-o dist/libframe_rechargeables.so \
 		modules/rechargeables/driver/frame_rechargeables.c -lpthread -ldl -lm
+
+aarch64-laser-first: | dist
+	$(AARCH64_CC) -std=gnu11 -Os -flto -Wall -Wextra -Werror $(AARCH64_CPU_FLAG) \
+		-ffunction-sections -fdata-sections \
+		-Wl,--as-needed -Wl,--gc-sections -Wl,-O1 -Wl,--strip-all \
+		-o dist/cornice-laser-first \
+		modules/laser-first/laser_first.c -ldl
 
 aarch64-passtrue: | dist
 	$(AARCH64_CC) -std=c11 $(AARCH64_CFLAGS) -DPASSTRUE_COMMIT=$(COMMIT) \
@@ -83,6 +90,10 @@ test:
 	tmp_dir="$$(mktemp -d)" && trap 'rm -rf "$$tmp_dir"' EXIT && \
 		$(CC) -O1 -Wall -Wextra -Werror -o "$$tmp_dir/test_driver" modules/rechargeables/driver/test_driver.c -lpthread -ldl -lm && \
 		"$$tmp_dir/test_driver" && \
+		$(CC) -std=gnu11 -O1 -Wall -Wextra -Werror -fPIC -shared -DMOCK_OPENVR -o "$$tmp_dir/libmock_openvr.so" modules/laser-first/test_laser_first.c && \
+		$(CC) -std=gnu11 -O1 -Wall -Wextra -Werror -o "$$tmp_dir/cornice-laser-first" modules/laser-first/laser_first.c -ldl && \
+		$(CC) -std=gnu11 -O1 -Wall -Wextra -Werror -o "$$tmp_dir/test_laser_first" modules/laser-first/test_laser_first.c && \
+		"$$tmp_dir/test_laser_first" "$$tmp_dir/cornice-laser-first" "$$tmp_dir/libmock_openvr.so" && \
 		$(CC) -std=gnu11 -O1 -Wall -Wextra -Werror -o "$$tmp_dir/test_arcturus" modules/arcturus-tweaks/test_arcturus_tweaks.c -lm && \
 		"$$tmp_dir/test_arcturus" && \
 		python3 modules/fresh-paint/embed_assets.py "$$tmp_dir/embedded_assets.h" && \

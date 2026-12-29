@@ -16,6 +16,13 @@
       "restart": "steamvr",
       "scope": "user"
     },
+    "laser-first": {
+      "name": "Laser First",
+      "version": "0.1.0",
+      "artifact": "cornice-laser-first",
+      "restart": "none",
+      "scope": "user"
+    },
     "passtrue": {
       "name": "PassTrue",
       "version": "0.1.2",

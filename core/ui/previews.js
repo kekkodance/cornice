@@ -3,6 +3,7 @@
   const PREVIEW_COMPONENTS = {
     core: ["Cornice Core", "0.1.0", "ui"],
     rechargeables: ["Rechargeables", "0.2.2", "steamvr"],
+    "laser-first": ["Laser First", "0.1.0", "none"],
     passtrue: ["PassTrue", "0.1.2", "steamvr"],
     slo: ["Single-Link Operation", "0.1.0", "slo"],
     fixdacsleep: ["Fix DAC Sleep", "0.1.0", "dsp_service"],
@@ -63,10 +64,15 @@
       mod.version = mod.installed ? PREVIEW_COMPONENTS[id][1] : "";
     }
     const { rechargeables: rech, passtrue: pt, slo, fixdacsleep: fix, cheapdac: cheap } = mods;
+    const laserFirst = mods["laser-first"];
     const arcturus = mods["arcturus-tweaks"];
     const freshPaint = mods["fresh-paint"];
     rech.chemistry = chemistry;
     rech.loadedInVrserver = rech.enabled;
+    laserFirst.vrserverRunning = scene !== "stopped";
+    laserFirst.preferGamepadMode = !laserFirst.enabled;
+    laserFirst.active = laserFirst.enabled;
+    laserFirst.appliedLive = laserFirst.enabled && laserFirst.vrserverRunning;
     pt.loadedInVrcompositor = pt.enabled;
     freshPaint.loadedInVrserver = freshPaint.enabled;
     freshPaint.cssServed = freshPaint.enabled ? 2 : 0;
@@ -158,6 +164,11 @@
     }
     for (const [id, mod] of Object.entries(state.modules)) {
       if (action !== "set_" + id + "_enabled") continue;
+      if (id === "laser-first") {
+        mod.active = enabled;
+        mod.preferGamepadMode = !enabled;
+        mod.appliedLive = !!mod.vrserverRunning;
+      }
       if (id === "slo" && mod.enabled !== enabled) state.pendingSlo = !state.pendingSlo;
       if (id === "fixdacsleep" && mod.enabled !== enabled) state.pendingFixDac = !state.pendingFixDac;
       if (id === "cheapdac") cheapdac.active = enabled;
@@ -207,6 +218,7 @@
     const mod = modules.find(m => m.id === event);
     const messages = {
       rechargeables: "Controller battery type changed to Ni-MH.",
+      "laser-first": "Laser pointer mode applied live without restarting SteamVR.",
       passtrue: "The Windows PC fix was detected on GAMING-PC.",
       slo: "Streaming over the dongle. Router Wi-Fi is paused.",
       fixdacsleep: "USB-C audio reconnected after sleep.",

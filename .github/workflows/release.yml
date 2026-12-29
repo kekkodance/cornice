@@ -11,6 +11,7 @@ on:
         options:
           - core
           - rechargeables
+          - laser-first
           - passtrue
           - slo
           - fixdacsleep
@@ -205,6 +206,14 @@ jobs:
               gcc -O1 -Wall -Wextra -Werror -o "$tmp_dir/test_driver" modules/rechargeables/driver/test_driver.c -lpthread -ldl -lm
               "$tmp_dir/test_driver"
               ;;
+            laser-first)
+              tmp_dir="$(mktemp -d)"
+              trap 'rm -rf "$tmp_dir"' EXIT
+              gcc -std=gnu11 -O1 -Wall -Wextra -Werror -fPIC -shared -DMOCK_OPENVR -o "$tmp_dir/libmock_openvr.so" modules/laser-first/test_laser_first.c
+              gcc -std=gnu11 -O1 -Wall -Wextra -Werror -o "$tmp_dir/cornice-laser-first" modules/laser-first/laser_first.c -ldl
+              gcc -std=gnu11 -O1 -Wall -Wextra -Werror -o "$tmp_dir/test_laser_first" modules/laser-first/test_laser_first.c
+              "$tmp_dir/test_laser_first" "$tmp_dir/cornice-laser-first" "$tmp_dir/libmock_openvr.so"
+              ;;
             passtrue)
               make -C modules/passtrue/frame test-ci PYTHON=/usr/bin/python3
               ;;
@@ -257,6 +266,11 @@ jobs:
               BUILT_FILES=(libframe_rechargeables.so)
               SO_FILES=(dist/libframe_rechargeables.so)
               ;;
+            laser-first)
+              make aarch64-laser-first
+              BUILT_FILES=(cornice-laser-first)
+              SO_FILES=(dist/cornice-laser-first)
+              ;;
             passtrue)
               make aarch64-passtrue
               BUILT_FILES=(libVkLayer_frame_passtrue.so)
@@ -290,8 +304,8 @@ jobs:
             all)
               make -j2 aarch64 bundles
               cp install.sh uninstall.sh status.sh dist/
-              BUILT_FILES=(cornice libframe_rechargeables.so libVkLayer_frame_passtrue.so libtypec_unbind_guard.so cornice-slo.tar.gz cornice-cheapdac.tar.gz libcornice_arcturus_ui.so libcornice_fresh_paint.so install.sh uninstall.sh status.sh)
-              SO_FILES=(dist/libframe_rechargeables.so dist/libVkLayer_frame_passtrue.so dist/libtypec_unbind_guard.so dist/libcornice_arcturus_ui.so dist/libcornice_fresh_paint.so)
+              BUILT_FILES=(cornice libframe_rechargeables.so cornice-laser-first libVkLayer_frame_passtrue.so libtypec_unbind_guard.so cornice-slo.tar.gz cornice-cheapdac.tar.gz libcornice_arcturus_ui.so libcornice_fresh_paint.so install.sh uninstall.sh status.sh)
+              SO_FILES=(dist/libframe_rechargeables.so dist/cornice-laser-first dist/libVkLayer_frame_passtrue.so dist/libtypec_unbind_guard.so dist/libcornice_arcturus_ui.so dist/libcornice_fresh_paint.so)
               ;;
           esac
 

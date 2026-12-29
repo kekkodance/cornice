@@ -9,8 +9,8 @@ use crate::state::{
     write_atomic_file, write_installed_map, InstalledEntry, InstalledMap,
 };
 use crate::user_mods::{
-    arcturus_ui_so_path, cheapdac_script_path, fresh_paint_so_path, passtrue_so_path,
-    rechargeables_so_path, restart_steamvr, systemctl_user,
+    arcturus_ui_so_path, cheapdac_script_path, fresh_paint_so_path, laser_first_bin_path,
+    passtrue_so_path, rechargeables_so_path, restart_steamvr, systemctl_user,
 };
 use std::cmp::Ordering as CmpOrdering;
 use std::collections::{BTreeMap, BTreeSet};
@@ -1035,6 +1035,9 @@ fn current_enabled_modules() -> BTreeSet<String> {
     if crate::user_mods::read_rechargeables_status().enabled {
         set.insert("rechargeables".to_string());
     }
+    if crate::user_mods::read_laser_first_status().enabled {
+        set.insert("laser-first".to_string());
+    }
     if crate::user_mods::read_passtrue_status().enabled {
         set.insert("passtrue".to_string());
     }
@@ -1154,6 +1157,7 @@ fn fetch_latest_catalog_into(
 fn missing_disabled_modules(enabled: &BTreeSet<String>) -> Vec<&'static str> {
     [
         "rechargeables",
+        "laser-first",
         "passtrue",
         "cheapdac",
         "arcturus-tweaks",
@@ -1174,6 +1178,10 @@ fn install_user_component_files(
     match comp.id.as_str() {
         "rechargeables" => {
             atomic_install_user(artifact, &rechargeables_so_path(), 0o755)?;
+            Ok(true)
+        }
+        "laser-first" => {
+            atomic_install_user(artifact, &laser_first_bin_path(), 0o755)?;
             Ok(true)
         }
         "passtrue" => {
@@ -1386,6 +1394,7 @@ fn check_for_update_inner() -> Result<(Option<CachedCatalog>, Option<AvailableUp
                 name: match test_comp.as_str() {
                     "slo" => "Single-Link Operation",
                     "rechargeables" => "Rechargeables",
+                    "laser-first" => "Laser First",
                     "passtrue" => "PassTrue",
                     "fixdacsleep" => "Fix DAC Sleep",
                     "cheapdac" => "I Have a Cheap DAC",
@@ -1402,6 +1411,7 @@ fn check_for_update_inner() -> Result<(Option<CachedCatalog>, Option<AvailableUp
                     "fixdacsleep" => "dsp_service",
                     "cheapdac" => "cheapdac",
                     "arcturus-tweaks" => "arcturus",
+                    "laser-first" => "none",
                     "rechargeables" | "passtrue" | "fresh-paint" => "steamvr",
                     _ => "ui",
                 }

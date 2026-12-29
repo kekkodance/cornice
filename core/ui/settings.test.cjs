@@ -16,9 +16,12 @@ assert.ok(start > 0 && end > start);
 
 function settings() {
   const modules = {};
-  for (const id of ["rechargeables", "passtrue", "slo", "fixdacsleep", "cheapdac", "arcturus-tweaks", "fresh-paint"]) {
+  for (const id of ["rechargeables", "laser-first", "passtrue", "slo", "fixdacsleep", "cheapdac", "arcturus-tweaks", "fresh-paint"]) {
     modules[id] = { installed: true, enabled: true, active: true };
   }
+  modules["laser-first"].preferGamepadMode = false;
+  modules["laser-first"].appliedLive = true;
+  modules["laser-first"].vrserverRunning = true;
   modules["arcturus-tweaks"].appInstalled = true;
   modules["arcturus-tweaks"].loadedInCc = true;
   modules["fresh-paint"].cssServed = 2;
@@ -78,7 +81,8 @@ test("each mod has independent Advanced and switch actions, with focus restored 
   const [info, mods] = ui.sections();
   assert.equal(info.label, "Info");
   assert.equal(mods.label, "Mods");
-  assert.equal(mods.children.length, 7);
+  assert.equal(mods.children.length, 8);
+  assert.deepEqual(mods.children.slice(0, 2).map(r => r.key), ["rechargeables", "laser-first"]);
   for (const row of mods.children) {
     const [button, toggle] = row.children[0].children;
     assert.equal(button.children[0], "Advanced");
@@ -96,7 +100,7 @@ test("each mod has independent Advanced and switch actions, with focus restored 
     assert.equal(ui.actions.at(-1).action, "set_" + row.key + "_enabled");
     assert.equal(ui.actions.at(-1).enabled, false);
   }
-  assert.equal(ui.actions.length, 7);
+  assert.equal(ui.actions.length, 8);
   assert.equal(ui.dialogs.length, 0);
 });
 
@@ -150,7 +154,7 @@ test("version and update button share a row with accurate check feedback", () =>
   assert.equal(row().label, "Version v0.1.0");
   ui.state.corniceVersion = "1.2.3";
   assert.equal(row().label, "Version v1.2.3");
-  assert.equal(row().description, "7 of 7 mods enabled");
+  assert.equal(row().description, "8 of 8 mods enabled");
   assert.equal(row().children[0], "Check for Updates");
   row().onClick();
   assert.equal(ui.actions[0].action, "check_updates");
@@ -200,6 +204,39 @@ test("arcturus tweaks advanced hides dependent controls when feature toggles are
 
   ui.state.modules["arcturus-tweaks"].notifSizeEnabled = false;
   assert.ok(!keys().includes("arcturus-notif-pct"));
+});
+
+test("laser first advanced shows live preferGamepadMode diagnostics", () => {
+  const ui = settings();
+  const row = ui.sections()[1].children.find(r => r.key === "laser-first");
+  row.children[0].children[0].onClick();
+  const fields = ui.sections()[0].children;
+  assert.equal(fields[1].label, "Default input mode");
+  assert.equal(fields[1].children[0], "Laser pointer");
+  assert.equal(fields[2].label, "SteamVR setting");
+  assert.equal(fields[2].children[0], "false");
+  assert.equal(fields[3].label, "Live sync");
+  assert.equal(fields[3].children[0], "Applied live");
+
+  // Enabled offline with preferGamepadMode=false saved to steamvr.vrsettings
+  ui.state.modules["laser-first"].vrserverRunning = false;
+  ui.state.modules["laser-first"].appliedLive = false;
+  assert.equal(ui.sections()[0].children[3].children[0], "Saved to steamvr.vrsettings");
+
+  // Enabled offline but not yet written
+  ui.state.modules["laser-first"].preferGamepadMode = true;
+  assert.equal(ui.sections()[0].children[3].children[0], "Not applied yet");
+
+  // Disabled stock default (both running and stopped)
+  ui.state.modules["laser-first"].enabled = false;
+  ui.state.modules["laser-first"].vrserverRunning = true;
+  assert.equal(ui.sections()[0].children[1].children[0], "Gamepad (stock)");
+  assert.equal(ui.sections()[0].children[2].children[0], "true (stock default)");
+  assert.equal(ui.sections()[0].children[3].children[0], "Stock default");
+
+  // Disabled just reverted live
+  ui.state.modules["laser-first"].appliedLive = true;
+  assert.equal(ui.sections()[0].children[3].children[0], "Reverted live");
 });
 
 test("fresh paint advanced shows vrserver hook and injected asset diagnostics", () => {
@@ -255,7 +292,7 @@ test("all developer settings scenarios render and exit without changing the live
   for (const option of find("scene").rgOptions) {
     find("scene").onChange(option);
     find("settings").onClick();
-    assert.equal(ui.sections().find(s => s.label === "Mods").children.length, 7);
+    assert.equal(ui.sections().find(s => s.label === "Mods").children.length, 8);
     find("exit").onClick();
   }
   assert.equal(JSON.stringify(ui.state), live);

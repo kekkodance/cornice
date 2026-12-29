@@ -473,8 +473,9 @@ pub fn default_bundled_versions() -> InstalledMap {
     map
 }
 
-pub const ALL_MODULE_IDS: [&str; 7] = [
+pub const ALL_MODULE_IDS: [&str; 8] = [
     "rechargeables",
+    "laser-first",
     "passtrue",
     "slo",
     "fixdacsleep",
@@ -488,6 +489,7 @@ pub fn module_artifact_path(id: &str) -> Option<PathBuf> {
         "rechargeables" => {
             Some(user_share_dir().join("modules/rechargeables/libframe_rechargeables.so"))
         }
+        "laser-first" => Some(user_share_dir().join("modules/laser-first/cornice-laser-first")),
         "passtrue" => Some(user_share_dir().join("modules/passtrue/libVkLayer_frame_passtrue.so")),
         "cheapdac" => Some(user_share_dir().join("modules/cheapdac/usb-dac-keepalive.sh")),
         "arcturus-tweaks" => {
@@ -623,7 +625,12 @@ pub fn merged_installed_versions() -> InstalledMap {
         // changes only the system ledger, so that copy must never shadow it.
         if matches!(
             k.as_str(),
-            "rechargeables" | "passtrue" | "cheapdac" | "arcturus-tweaks" | "fresh-paint"
+            "rechargeables"
+                | "laser-first"
+                | "passtrue"
+                | "cheapdac"
+                | "arcturus-tweaks"
+                | "fresh-paint"
         ) {
             map.insert(k, v);
         }
@@ -672,6 +679,31 @@ impl RechargeablesStatus {
             ("enabled", Json::Bool(self.enabled)),
             ("loadedInVrserver", Json::Bool(self.loaded_in_vrserver)),
             ("chemistry", jstr(&self.chemistry)),
+            ("version", jstr(&self.version)),
+        ])
+    }
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct LaserFirstStatus {
+    pub installed: bool,
+    pub enabled: bool,
+    pub active: bool,
+    pub prefer_gamepad_mode: bool,
+    pub applied_live: bool,
+    pub vrserver_running: bool,
+    pub version: String,
+}
+
+impl LaserFirstStatus {
+    pub fn to_json(&self) -> Json {
+        obj(vec![
+            ("installed", Json::Bool(self.installed)),
+            ("enabled", Json::Bool(self.enabled)),
+            ("active", Json::Bool(self.active)),
+            ("preferGamepadMode", Json::Bool(self.prefer_gamepad_mode)),
+            ("appliedLive", Json::Bool(self.applied_live)),
+            ("vrserverRunning", Json::Bool(self.vrserver_running)),
             ("version", jstr(&self.version)),
         ])
     }
@@ -1006,6 +1038,7 @@ mod tests {
         let map = default_bundled_versions();
         assert!(map.contains_key("core"));
         assert!(map.contains_key("rechargeables"));
+        assert!(map.contains_key("laser-first"));
         assert!(map.contains_key("passtrue"));
         assert!(map.contains_key("slo"));
         assert!(map.contains_key("fixdacsleep"));

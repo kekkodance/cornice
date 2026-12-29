@@ -78,6 +78,10 @@ jobs:
               trap 'rm -rf "$tmp_dir"' EXIT
               gcc -O1 -Wall -Wextra -Werror -o "$tmp_dir/test_driver" modules/rechargeables/driver/test_driver.c -lpthread -ldl -lm
               "$tmp_dir/test_driver"
+              gcc -std=gnu11 -O1 -Wall -Wextra -Werror -fPIC -shared -DMOCK_OPENVR -o "$tmp_dir/libmock_openvr.so" modules/laser-first/test_laser_first.c
+              gcc -std=gnu11 -O1 -Wall -Wextra -Werror -o "$tmp_dir/cornice-laser-first" modules/laser-first/laser_first.c -ldl
+              gcc -std=gnu11 -O1 -Wall -Wextra -Werror -o "$tmp_dir/test_laser_first" modules/laser-first/test_laser_first.c
+              "$tmp_dir/test_laser_first" "$tmp_dir/cornice-laser-first" "$tmp_dir/libmock_openvr.so"
               gcc -std=gnu11 -O1 -Wall -Wextra -Werror -o "$tmp_dir/test_arcturus" modules/arcturus-tweaks/test_arcturus_tweaks.c -lm
               "$tmp_dir/test_arcturus"
               python3 modules/fresh-paint/embed_assets.py "$tmp_dir/embedded_assets.h"
@@ -101,8 +105,8 @@ jobs:
         shell: bash
         run: |
           make -j2 aarch64 bundles
-          file dist/cornice dist/libframe_rechargeables.so dist/libVkLayer_frame_passtrue.so dist/libtypec_unbind_guard.so dist/libcornice_arcturus_ui.so dist/libcornice_fresh_paint.so
-          for so in dist/libframe_rechargeables.so dist/libVkLayer_frame_passtrue.so dist/libtypec_unbind_guard.so dist/libcornice_arcturus_ui.so dist/libcornice_fresh_paint.so; do
+          file dist/cornice dist/libframe_rechargeables.so dist/cornice-laser-first dist/libVkLayer_frame_passtrue.so dist/libtypec_unbind_guard.so dist/libcornice_arcturus_ui.so dist/libcornice_fresh_paint.so
+          for so in dist/libframe_rechargeables.so dist/cornice-laser-first dist/libVkLayer_frame_passtrue.so dist/libtypec_unbind_guard.so dist/libcornice_arcturus_ui.so dist/libcornice_fresh_paint.so; do
             SYMS="$(readelf -Ws "$so")"
             if grep -qE '@GLIBC_2\.(3[5-9]|[4-9][0-9])|@GLIBC_[3-9]|@GLIBC_PRIVATE' <<<"$SYMS"; then
               echo "::error::$so requires GLIBC > 2.34 or GLIBC_PRIVATE"

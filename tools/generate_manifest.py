@@ -10,6 +10,7 @@ from pathlib import Path
 COMPONENT_PATHS = {
     "core": ["core/"],
     "rechargeables": ["modules/rechargeables/"],
+    "laser-first": ["modules/laser-first/"],
     "passtrue": ["modules/passtrue/"],
     "slo": ["modules/slo/"],
     "fixdacsleep": ["modules/fixdacsleep/"],

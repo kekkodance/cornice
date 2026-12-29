@@ -5,7 +5,7 @@
 #   curl -fsSL https://raw.githubusercontent.com/kekkodance/cornice/main/install.sh | sh
 #   sh install.sh [--enable mod[,mod...]] [--no-restart]
 #
-# Installs Cornice (Settings -> Cornice UI, notifications, cornice CLI, and all 7
+# Installs Cornice (Settings -> Cornice UI, notifications, cornice CLI, and all 8
 # modules). New modules start OFF by default unless passed to --enable; any
 # previously installed standalone frame-rechargeables, frame-SLO, frame-fixDACsleep,
 # or frame-passtrue copies are cleanly migrated and enabled automatically.
@@ -32,6 +32,7 @@ append_enable_mod() {
         case "$norm" in
             "") continue ;;
             rechargeables|frame-rechargeables) mod="rechargeables" ;;
+            laser-first|laserfirst|laser_first|laser) mod="laser-first" ;;
             passtrue|frame-passtrue) mod="passtrue" ;;
             slo|frame-slo|single-link-operation) mod="slo" ;;
             fixdacsleep|frame-fixdacsleep|fix-dac-sleep) mod="fixdacsleep" ;;
@@ -40,7 +41,7 @@ append_enable_mod() {
             fresh-paint|freshpaint|fresh_paint|vrsettings|vr-settings) mod="fresh-paint" ;;
             *)
                 set +f
-                echo "Unknown module for --enable: '$raw' (expected rechargeables, passtrue, slo, fixdacsleep, cheapdac, arcturus-tweaks, fresh-paint)" >&2
+                echo "Unknown module for --enable: '$raw' (expected rechargeables, laser-first, passtrue, slo, fixdacsleep, cheapdac, arcturus-tweaks, fresh-paint)" >&2
                 exit 1
                 ;;
         esac
@@ -465,7 +466,7 @@ resolve_latest_version() {
 
 # Stage all artifacts (either from local checkout or signed GitHub Release)
 STAGE="$TMP_DIR/stage"
-mkdir -p "$STAGE/slo" "$STAGE/cheapdac" "$STAGE/arcturus-tweaks" "$STAGE/fresh-paint"
+mkdir -p "$STAGE/laser-first" "$STAGE/slo" "$STAGE/cheapdac" "$STAGE/arcturus-tweaks" "$STAGE/fresh-paint"
 
 LOCAL_MODE=0
 if [ "${0##*/}" = install.sh ] && [ -n "$SCRIPT_DIR" ] && [ -f "$SCRIPT_DIR/components.json" ] && [ -d "$SCRIPT_DIR/modules" ]; then
@@ -493,6 +494,19 @@ if [ "${0##*/}" = install.sh ] && [ -n "$SCRIPT_DIR" ] && [ -f "$SCRIPT_DIR/comp
             "$SCRIPT_DIR/modules/rechargeables/driver/frame_rechargeables.c" -lpthread -ldl -lm
     else
         die "Missing dist/libframe_rechargeables.so and gcc is unavailable."
+    fi
+
+    # 2b) cornice-laser-first
+    if [ -f "$SCRIPT_DIR/dist/cornice-laser-first" ]; then
+        cp -- "$SCRIPT_DIR/dist/cornice-laser-first" "$STAGE/laser-first/cornice-laser-first"
+    elif command -v gcc >/dev/null 2>&1; then
+        log "Compiling cornice-laser-first locally..."
+        gcc -std=gnu11 -Os -flto -Wall -Wextra -Werror -ffunction-sections -fdata-sections \
+            -Wl,--as-needed -Wl,--gc-sections -Wl,-O1 -Wl,--strip-all \
+            -o "$STAGE/laser-first/cornice-laser-first" \
+            "$SCRIPT_DIR/modules/laser-first/laser_first.c" -ldl
+    else
+        die "Missing dist/cornice-laser-first and gcc is unavailable."
     fi
 
     # 3) libVkLayer_frame_passtrue.so
@@ -683,11 +697,11 @@ else
             VERSION="$CORE_TAG"
             log "Downloading Cornice (${CORE_TAG}) and latest signed modules from ${REPO}..."
 
-            for cid in core rechargeables passtrue slo fixdacsleep cheapdac arcturus-tweaks fresh-paint; do
+            for cid in core rechargeables laser-first passtrue slo fixdacsleep cheapdac arcturus-tweaks fresh-paint; do
                 c_tag="$(read_comp_json_field "$TMP_DIR/catalog.json" "$cid" tag)"
                 c_art="$(read_comp_json_field "$TMP_DIR/catalog.json" "$cid" artifact)"
                 c_sha="$(read_comp_json_field "$TMP_DIR/catalog.json" "$cid" sha256)"
-                if [ -z "$c_tag" ] && [ "$cid" = "fresh-paint" ]; then
+                if [ -z "$c_tag" ] && { [ "$cid" = "fresh-paint" ] || [ "$cid" = "laser-first" ]; }; then
                     continue
                 fi
                 [ -n "$c_tag" ] && [ -n "$c_art" ] && [ -n "$c_sha" ] || \
@@ -721,6 +735,9 @@ else
         if awk '$2=="libcornice_fresh_paint.so" || $2=="*libcornice_fresh_paint.so" { f=1 } END { exit !f }' "$TMP_DIR/tags/${VERSION}/SHA256SUMS.txt"; then
             download_verified_asset "$VERSION" "libcornice_fresh_paint.so"
         fi
+        if awk '$2=="cornice-laser-first" || $2=="*cornice-laser-first" { f=1 } END { exit !f }' "$TMP_DIR/tags/${VERSION}/SHA256SUMS.txt"; then
+            download_verified_asset "$VERSION" "cornice-laser-first"
+        fi
         cp -- "$TMP_DIR/manifest.json" "$STAGE/manifest.json"
     fi
 
@@ -737,6 +754,9 @@ else
     fi
     if [ -f "$TMP_DIR/libcornice_fresh_paint.so" ]; then
         cp -- "$TMP_DIR/libcornice_fresh_paint.so" "$STAGE/fresh-paint/libcornice_fresh_paint.so"
+    fi
+    if [ -f "$TMP_DIR/cornice-laser-first" ]; then
+        cp -- "$TMP_DIR/cornice-laser-first" "$STAGE/laser-first/cornice-laser-first"
     fi
 fi
 
@@ -763,6 +783,7 @@ if [ -f "$STAGE/manifest.json" ]; then
     }
     V_CORE="$(read_manifest_field core version)"; V_CORE="${V_CORE:-$CORNICE_VER}"
     V_RECH="$(read_manifest_field rechargeables version)"; V_RECH="${V_RECH:-0.2.2}"
+    V_LASER_FIRST="$(read_manifest_field laser-first version)"
     V_PT="$(read_manifest_field passtrue version)"; V_PT="${V_PT:-0.1.2}"
     V_PT_PC="$(read_manifest_field passtrue pc_companion_version)"; V_PT_PC="${V_PT_PC:-$V_PT}"
     V_SLO="$(read_manifest_field slo version)"; V_SLO="${V_SLO:-0.1.0}"
@@ -771,7 +792,14 @@ if [ -f "$STAGE/manifest.json" ]; then
     V_ARCTURUS="$(read_manifest_field arcturus-tweaks version)"
     V_FRESH_PAINT="$(read_manifest_field fresh-paint version)"
 else
-    V_CORE="0.1.0"; V_RECH="0.2.2"; V_PT="0.1.2"; V_PT_PC="0.1.2"; V_SLO="0.1.0"; V_FIXDAC="0.1.0"; V_CHEAP="0.1.0"; V_ARCTURUS="0.1.0"; V_FRESH_PAINT="0.1.0"
+    V_CORE="0.1.0"; V_RECH="0.2.2"; V_LASER_FIRST="0.1.0"; V_PT="0.1.2"; V_PT_PC="0.1.2"; V_SLO="0.1.0"; V_FIXDAC="0.1.0"; V_CHEAP="0.1.0"; V_ARCTURUS="0.1.0"; V_FRESH_PAINT="0.1.0"
+fi
+
+LASER_FIRST_JSON_ENTRY=""
+if [ -f "$STAGE/laser-first/cornice-laser-first" ]; then
+    V_LASER_FIRST="${V_LASER_FIRST:-0.1.0}"
+    LASER_FIRST_JSON_ENTRY=",
+    \"laser-first\": {\"version\": \"${V_LASER_FIRST}\", \"sha256\": \"$(sha_of "$STAGE/laser-first/cornice-laser-first")\"}"
 fi
 
 ARCTURUS_JSON_ENTRY=""
@@ -792,7 +820,7 @@ cat > "$STAGE/installed-user.json" <<EOF
 {
   "schema": 1,
   "components": {
-    "rechargeables": {"version": "${V_RECH}", "sha256": "$(sha_of "$STAGE/libframe_rechargeables.so")"},
+    "rechargeables": {"version": "${V_RECH}", "sha256": "$(sha_of "$STAGE/libframe_rechargeables.so")"}${LASER_FIRST_JSON_ENTRY},
     "passtrue": {"version": "${V_PT}", "sha256": "$(sha_of "$STAGE/libVkLayer_frame_passtrue.so")", "pc_companion_version": "${V_PT_PC}"},
     "cheapdac": {"version": "${V_CHEAP}", "sha256": "$(sha_of "$TMP_DIR/cornice-cheapdac.tar.gz")"}${ARCTURUS_JSON_ENTRY}${FRESH_PAINT_JSON_ENTRY}
   }
@@ -848,6 +876,10 @@ mkdir -p "$USER_SHARE/modules/rechargeables" "$USER_SHARE/modules/passtrue" \
          "$USER_SHARE/modules/cheapdac" "$USER_CONFIG" "$USER_STATE" "$SYSTEMD_USER_DIR"
 
 atomic_install "$STAGE/libframe_rechargeables.so" "$USER_SHARE/modules/rechargeables/libframe_rechargeables.so" 0755
+if [ -f "$STAGE/laser-first/cornice-laser-first" ]; then
+    mkdir -p "$USER_SHARE/modules/laser-first"
+    atomic_install "$STAGE/laser-first/cornice-laser-first" "$USER_SHARE/modules/laser-first/cornice-laser-first" 0755
+fi
 atomic_install "$STAGE/libVkLayer_frame_passtrue.so" "$USER_SHARE/modules/passtrue/libVkLayer_frame_passtrue.so" 0755
 atomic_install "$STAGE/cheapdac/usb-dac-keepalive.sh" "$USER_SHARE/modules/cheapdac/usb-dac-keepalive.sh" 0755
 if [ -f "$STAGE/arcturus-tweaks/libcornice_arcturus_ui.so" ]; then
@@ -863,7 +895,11 @@ atomic_install "$STAGE/uninstall.sh" "$USER_SHARE/uninstall.sh" 0755
 atomic_install "$STAGE/status.sh" "$USER_SHARE/status.sh" 0755
 if [ ! -f "$USER_STATE/known-modules" ] && [ ! -f "$USER_STATE/installed.json" ]; then
     {
-        printf 'rechargeables\npasstrue\nslo\nfixdacsleep\ncheapdac\n'
+        printf 'rechargeables\n'
+        if [ -f "$USER_SHARE/modules/laser-first/cornice-laser-first" ]; then
+            printf 'laser-first\n'
+        fi
+        printf 'passtrue\nslo\nfixdacsleep\ncheapdac\n'
         if [ -f "$USER_SHARE/modules/arcturus-tweaks/libcornice_arcturus_ui.so" ]; then
             printf 'arcturus-tweaks\n'
         fi
