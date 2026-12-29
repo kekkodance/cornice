@@ -62,6 +62,7 @@ jobs:
               bash -n modules/cheapdac/usb-dac-keepalive.sh
               node --check core/ui/inject.js
               node --check core/ui/previews.js
+              node --check modules/fresh-paint/vrsettings-tagger.js
               sh -n core/ui/migration-preview.sh
               node --test core/ui/settings.test.cjs
               python3 tools/test_release.py
@@ -79,6 +80,10 @@ jobs:
               "$tmp_dir/test_driver"
               gcc -std=gnu11 -O1 -Wall -Wextra -Werror -o "$tmp_dir/test_arcturus" modules/arcturus-tweaks/test_arcturus_tweaks.c -lm
               "$tmp_dir/test_arcturus"
+              python3 modules/fresh-paint/embed_assets.py "$tmp_dir/embedded_assets.h"
+              gcc -std=gnu11 -O1 -Wall -Wextra -Werror -I"$tmp_dir" -Imodules/fresh-paint -o "$tmp_dir/test_fresh_paint" modules/fresh-paint/test_fresh_paint.c
+              "$tmp_dir/test_fresh_paint"
+              gcc -std=gnu11 -Os -Wall -Wextra -Werror -fPIC -fvisibility=hidden -I"$tmp_dir" -Imodules/fresh-paint -shared -Wl,--version-script=modules/fresh-paint/fresh_paint.map -o "$tmp_dir/libcornice_fresh_paint.so" modules/fresh-paint/fresh_paint_hook.c -ldl -lpthread
               gcc -std=gnu11 -Os -Wall -Wextra -Werror -shared -fPIC -o "$tmp_dir/libtypec_unbind_guard.so" modules/fixdacsleep/guard/typec_unbind_guard.c -ldl -pthread
 
           - name: Run PassTrue SPIR-V and pixel regression tests
@@ -96,8 +101,8 @@ jobs:
         shell: bash
         run: |
           make -j2 aarch64 bundles
-          file dist/cornice dist/libframe_rechargeables.so dist/libVkLayer_frame_passtrue.so dist/libtypec_unbind_guard.so dist/libcornice_arcturus_ui.so
-          for so in dist/libframe_rechargeables.so dist/libVkLayer_frame_passtrue.so dist/libtypec_unbind_guard.so dist/libcornice_arcturus_ui.so; do
+          file dist/cornice dist/libframe_rechargeables.so dist/libVkLayer_frame_passtrue.so dist/libtypec_unbind_guard.so dist/libcornice_arcturus_ui.so dist/libcornice_fresh_paint.so
+          for so in dist/libframe_rechargeables.so dist/libVkLayer_frame_passtrue.so dist/libtypec_unbind_guard.so dist/libcornice_arcturus_ui.so dist/libcornice_fresh_paint.so; do
             SYMS="$(readelf -Ws "$so")"
             if grep -qE '@GLIBC_2\.(3[5-9]|[4-9][0-9])|@GLIBC_[3-9]|@GLIBC_PRIVATE' <<<"$SYMS"; then
               echo "::error::$so requires GLIBC > 2.34 or GLIBC_PRIVATE"

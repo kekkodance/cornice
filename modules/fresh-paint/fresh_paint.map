@@ -1,0 +1,11 @@
+{
+    global:
+        __xstat;
+        __xstat64;
+        stat;
+        stat64;
+        fopen;
+        fopen64;
+    local:
+        *;
+};

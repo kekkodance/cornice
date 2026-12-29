@@ -48,6 +48,10 @@ Cornice combines my previously independent modifications into one installable pa
       <td align="center" nowrap><a href="modules/arcturus-tweaks/README.md"><img src="assets/modules/arcturus-tweaks.svg" width="56" height="56" alt="Arcturus Tweaks" /></a><br /><strong><a href="modules/arcturus-tweaks/README.md">Arcturus Tweaks</a></strong></td>
       <td>Adds white balance controls (Auto, Tamed, and Manual Kelvin lock), a VR notification size slider, and a live Holiday Mode front LED preview directly inside the Arcturus Vision Camera app. <em>(Not affiliated with Arcturus Vision.)</em></td>
     </tr>
+    <tr>
+      <td align="center" nowrap><a href="modules/fresh-paint/README.md"><img src="assets/modules/fresh-paint.svg" width="56" height="56" alt="Fresh Paint" /></a><br /><strong><a href="modules/fresh-paint/README.md">Fresh Paint</a></strong></td>
+      <td>Restyles SteamVR's legacy <strong>VR Settings</strong> overlay to match SteamOS Settings, with authentic SteamOS sidebar icons, pill toggle switches, uniform cards, slider handle readouts, and Steam Back / Search / footer navigation bars.</td>
+    </tr>
   </tbody>
 </table>
 
@@ -79,7 +83,7 @@ If SteamUI is broken or you prefer Konsole:
 ```sh
 cornice update          # check and install component updates
 cornice update v0.2.0   # install a specific release tag
-cornice enable <mod>    # enable one or more mods (rechargeables, passtrue, slo, fixdacsleep, cheapdac, arcturus-tweaks)
+cornice enable <mod>    # enable one or more mods (rechargeables, passtrue, slo, fixdacsleep, cheapdac, arcturus-tweaks, fresh-paint)
 cornice disable <mod>   # disable one or more mods
 cornice status          # show status across all mods
 cornice version         # print installed Cornice version

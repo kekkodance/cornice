@@ -9,8 +9,8 @@ use crate::state::{
     write_atomic_file, write_installed_map, InstalledEntry, InstalledMap,
 };
 use crate::user_mods::{
-    arcturus_ui_so_path, cheapdac_script_path, passtrue_so_path, rechargeables_so_path,
-    restart_steamvr, systemctl_user,
+    arcturus_ui_so_path, cheapdac_script_path, fresh_paint_so_path, passtrue_so_path,
+    rechargeables_so_path, restart_steamvr, systemctl_user,
 };
 use std::cmp::Ordering as CmpOrdering;
 use std::collections::{BTreeMap, BTreeSet};
@@ -1044,6 +1044,9 @@ fn current_enabled_modules() -> BTreeSet<String> {
     if crate::user_mods::read_arcturus_tweaks_status().enabled {
         set.insert("arcturus-tweaks".to_string());
     }
+    if crate::user_mods::read_fresh_paint_status().enabled {
+        set.insert("fresh-paint".to_string());
+    }
     if daemon_socket_exists() {
         if let Ok(resp) = call_daemon(
             &obj(vec![("op", jstr("get_status"))]),
@@ -1154,6 +1157,7 @@ fn missing_disabled_modules(enabled: &BTreeSet<String>) -> Vec<&'static str> {
         "passtrue",
         "cheapdac",
         "arcturus-tweaks",
+        "fresh-paint",
         "slo",
         "fixdacsleep",
     ]
@@ -1199,6 +1203,10 @@ fn install_user_component_files(
         }
         "arcturus-tweaks" => {
             atomic_install_user(artifact, &arcturus_ui_so_path(), 0o755)?;
+            Ok(true)
+        }
+        "fresh-paint" => {
+            atomic_install_user(artifact, &fresh_paint_so_path(), 0o755)?;
             Ok(true)
         }
         _ => Ok(false),
@@ -1382,6 +1390,7 @@ fn check_for_update_inner() -> Result<(Option<CachedCatalog>, Option<AvailableUp
                     "fixdacsleep" => "Fix DAC Sleep",
                     "cheapdac" => "I Have a Cheap DAC",
                     "arcturus-tweaks" => "Arcturus Tweaks",
+                    "fresh-paint" => "Fresh Paint",
                     _ => "Cornice Core",
                 }
                 .to_string(),
@@ -1393,7 +1402,7 @@ fn check_for_update_inner() -> Result<(Option<CachedCatalog>, Option<AvailableUp
                     "fixdacsleep" => "dsp_service",
                     "cheapdac" => "cheapdac",
                     "arcturus-tweaks" => "arcturus",
-                    "rechargeables" | "passtrue" => "steamvr",
+                    "rechargeables" | "passtrue" | "fresh-paint" => "steamvr",
                     _ => "ui",
                 }
                 .to_string(),
@@ -1817,6 +1826,9 @@ pub fn run_update_worker(target: &str) -> Result<(), String> {
                     }
                     "arcturus-tweaks" if enabled.contains("arcturus-tweaks") => {
                         let _ = systemctl_user(&["try-restart", "arcturus-camera-control.service"]);
+                    }
+                    "fresh-paint" if enabled.contains("fresh-paint") => {
+                        need_steamvr_restart = true;
                     }
                     _ => {}
                 }

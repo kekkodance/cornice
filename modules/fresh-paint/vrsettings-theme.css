@@ -1,0 +1,1490 @@
+/*
+ * Fresh Paint - SteamOS-matched VR Settings theme for Cornice
+ *
+ * Strictly scoped under .SettingsMain so non-settings systemui.html overlays
+ * (Room Setup, loading prompts, framerate overlay, etc.) are untouched.
+ *
+ * Colors, radii, typography, icons, and spacing are taken directly from SteamOS
+ * sp.css and steamui's 36x36 icon set (1281x720 @ 1.5x DPR = 1920x1080) scaled
+ * to SteamVR's 1860x1046 VROverlay.
+ */
+
+/* ---- Shared SteamOS tokens + authentic 36x36 icons scoped to .SettingsMain ---- */
+.SettingsMain {
+  --so-bg-window: #0e141b;
+  --so-bg-sidebar: #2b2d33;
+  --so-bg-content: #1a1c21;
+  --so-bg-card: #23262e;
+  --so-bg-card-hover: #3d4450;
+  --so-bg-control: hsla(0, 0%, 100%, 0.15);
+  --so-bg-control-hover: hsla(0, 0%, 100%, 0.22);
+  --so-bg-control-active: #ffffff;
+  --so-bg-well: rgba(0, 0, 0, 0.28);
+  --so-accent: #1a9fff;
+  --so-accent-hover: #39afff;
+  --so-accent-active: #0086e6;
+  --so-text-primary: #dcdedf;
+  --so-text-bright: #ffffff;
+  --so-text-secondary: #b8bcbf;
+  --so-text-muted: #8b929a;
+  --so-text-disabled: #67707b;
+  --so-separator: hsla(0, 0%, 100%, 0.1);
+
+  /* Authentic SteamOS 36x36 SVG icons (used via CSS mask + currentColor) */
+  --so-ico-general: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 36 36'%3E%3Cpath fill='%23fff' d='M33 20.38V15.62L29.07 14.9C28.81 14.01 28.45 13.16 28 12.36L30.27 9.08L26.92 5.71L23.64 8C22.84 7.55 21.99 7.19 21.1 6.93L20.38 3H15.62L14.9 6.93C14.01 7.19 13.16 7.55 12.36 8L9.08 5.71L5.71 9.08L8 12.36C7.55 13.16 7.19 14.01 6.93 14.9L3 15.62V20.38L6.93 21.1C7.19 21.99 7.55 22.84 8 23.64L5.71 26.92L9.08 30.29L12.36 28C13.16 28.45 14.02 28.8 14.9 29.05L15.62 33H20.38L21.1 29.07C21.99 28.81 22.84 28.45 23.64 28L26.92 30.27L30.29 26.9L28 23.64C28.45 22.84 28.8 21.98 29.05 21.1L33 20.38ZM18 23C15.24 23 13 20.76 13 18C13 15.24 15.24 13 18 13C20.76 13 23 15.24 23 18C23 20.76 20.76 23 18 23Z'/%3E%3C/svg%3E");
+  --so-ico-internet: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 36 36'%3E%3Cpath fill='%23fff' d='M18 8C11.9 8 6.3 10.4 2.1 14.3L5 17.2C8.4 14 13 12 18 12C23 12 27.6 14 31 17.2L33.9 14.3C29.7 10.4 24.1 8 18 8ZM18 15C13.8 15 10 16.7 7.2 19.4L10.1 22.3C12.2 20.3 15 19 18 19C21 19 23.8 20.3 25.9 22.3L28.8 19.4C26 16.7 22.2 15 18 15ZM18 22C15.8 22 13.8 22.9 12.3 24.3L18 30L23.7 24.3C22.2 22.9 20.2 22 18 22Z'/%3E%3C/svg%3E");
+  --so-ico-playarea: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 36 36'%3E%3Cpath fill='%23fff' d='M15.66 10.25C15.35 10.71 15.19 11.26 15.19 11.81C15.19 13.37 16.45 14.63 18 14.63C19.55 14.63 20.81 13.37 20.81 11.81C20.81 10.26 19.55 9 18 9C17.06 9 16.18 9.47 15.66 10.25Z'/%3E%3Cpath fill='%23fff' d='M14.46 17.96C15.4 17.03 16.67 16.5 18 16.5C19.33 16.5 20.6 17.03 21.54 17.96C22.47 18.9 23 20.17 23 21.5V24H21L20.5 29H15.5L15 24H13V21.5C13 20.17 13.53 18.9 14.46 17.96Z'/%3E%3Cpath fill='%23fff' fill-rule='evenodd' clip-rule='evenodd' d='M18 0L35 7V29L18 36L1 29V7L18 0ZM4 27.76V9.76L18 4L32 9.76V27.76L24.61 24.72L24.17 27.79L27.12 29L18 32.76L8.88 29L11.83 27.79L11.39 24.72L4 27.76Z'/%3E%3C/svg%3E");
+  --so-ico-dashboard: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 36 36'%3E%3Cpath fill='%23fff' d='M5 9H27V14.22C28.35 14.39 29.69 14.65 31 15.01V5H1V27H8V23H5V9Z'/%3E%3Cpath fill='%23fff' d='M32.67 21.11C32.68 19.73 31.83 18.48 30.51 17.99C28.01 17.27 25.42 16.94 22.82 17.01C20.22 16.94 17.62 17.27 15.12 17.99C13.81 18.48 12.96 19.73 12.97 21.11L11 21.6V25.54L12.97 26.04C13.09 27.77 14.12 29.31 15.7 29.98L17.67 30.82C18.51 31.14 19.45 30.88 19.96 30.16C20.61 29.21 21.68 28.72 22.82 28.83C23.96 28.72 25.03 29.22 25.67 30.2C26.18 30.92 27.12 31.18 27.96 30.86L29.93 30.02C31.51 29.35 32.54 27.81 32.66 26.08L34.63 25.58V21.64L32.67 21.11ZM25.55 20.92C23.75 20.51 21.89 20.51 20.09 20.92L19.64 19C21.74 18.52 23.9 18.52 26 19L25.55 20.92Z'/%3E%3C/svg%3E");
+  --so-ico-controller: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 36 36'%3E%3Cpath fill='%23fff' d='M31.5 9.6c-.3-.3-.7-.6-1.1-1V8.4s0-.6-.6-1.1-3.9-1.7-5.1-1.7c-.7 0-.9.2-1.2.4-.2.1-.3.2-.5.2H12.9c-.2 0-.4-.1-.5-.2-.2-.2-.5-.4-1.2-.4-1.1 0-4.5 1.1-5.1 1.7S5.6 8.4 5.6 8.4v.1c-.4.3-.8.7-1.1 1C3.4 10.7 0 20.2 0 25.3s3.4 5.6 3.4 5.6c.9 0 2.3-1.8 3.7-3.5 1.2-1.5 2.3-3 3.1-3.2 1.7-.6 14.1-.6 15.8 0 .8.3 1.9 1.7 3.1 3.2 1.4 1.7 2.8 3.5 3.7 3.5 0 0 3.4-.6 3.4-5.6S32.6 10.7 31.5 9.6zM8.4 14.6c-1.2 0-2.2-1-2.2-2.2s1-2.2 2.2-2.2 2.2 1 2.2 2.2-1 2.2-2.2 2.2zm7.4 4.2c0 .3-.3.6-.6.6h-.8v.8c0 .3-.3.6-.6.6h-1.1c-.3 0-.6-.3-.6-.6v-.8h-.8c-.3 0-.6-.3-.6-.6v-1.1c0-.3.3-.6.6-.6h.8v-.8c0-.3.3-.6.6-.6h1.1c.3 0 .6.3.6.6v.8h.8c.3 0 .6.3.6.6v1.1zm11.8-10.1c.8 0 1.4.6 1.4 1.4s-.6 1.4-1.4 1.4-1.4-.6-1.4-1.4.6-1.4 1.4-1.4zm-4.5 11.5c-1.2 0-2.2-1-2.2-2.2s1-2.2 2.2-2.2 2.2 1 2.2 2.2-1 2.2-2.2 2.2zm1.9-6.1c-.8 0-1.4-.6-1.4-1.4s.6-1.4 1.4-1.4 1.4.6 1.4 1.4-.6 1.4-1.4 1.4zm2.6 2.5c-.8 0-1.4-.6-1.4-1.4s.6-1.4 1.4-1.4 1.4.6 1.4 1.4-.6 1.4-1.4 1.4zm2.5-2.5c-.8 0-1.4-.6-1.4-1.4s.6-1.4 1.4-1.4 1.4.6 1.4 1.4-.6 1.4-1.4 1.4z'/%3E%3C/svg%3E");
+  --so-ico-video: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 36 36'%3E%3Cpath fill='%23fff' d='M34 6H2V28H10.6L9 34H27L25.4 28H34V6ZM30 24H6V10H30V24Z'/%3E%3C/svg%3E");
+  --so-ico-audio: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 36 36'%3E%3Cpath fill='%23fff' d='M14.16 6L5.11 13.4H1V23.27H5.11L14.15 30.67V6H14.16Z'/%3E%3Cpath fill='%23fff' d='M29.96 6.02L30.14 6.19C36.96 12.89 36.96 23.76 30.14 30.46L29.96 30.63L26.75 27.48L26.93 27.3C31.96 22.34 31.96 14.3 26.93 9.34L26.75 9.16L29.96 6.02Z'/%3E%3Cpath fill='%23fff' d='M24.94 10.96L25.12 11.13C29.17 15.11 29.17 21.56 25.12 25.54L24.94 25.71L21.73 22.56L21.91 22.38C24.17 20.14 24.17 16.52 21.91 14.28L21.73 14.1L24.94 10.95V10.96Z'/%3E%3Cpath fill='%23fff' d='M19.92 15.89L20.1 16.06C21.38 17.32 21.38 19.35 20.1 20.61L19.92 20.78L17.43 18.33L19.92 15.88V15.89Z'/%3E%3C/svg%3E");
+  --so-ico-camera: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 36 36'%3E%3Cpath fill='%23fff' fill-rule='evenodd' clip-rule='evenodd' d='M13 6L10.5 10H5C3.34 10 2 11.34 2 13V28C2 29.66 3.34 31 5 31H31C32.66 31 34 29.66 34 28V13C34 11.34 32.66 10 31 10H25.5L23 6H13ZM18 26.5C14.41 26.5 11.5 23.59 11.5 20C11.5 16.41 14.41 13.5 18 13.5C21.59 13.5 24.5 16.41 24.5 20C24.5 23.59 21.59 26.5 18 26.5ZM18 16.5C16.07 16.5 14.5 18.07 14.5 20C14.5 21.93 16.07 23.5 18 23.5C19.93 23.5 21.5 21.93 21.5 20C21.5 18.07 19.93 16.5 18 16.5Z'/%3E%3C/svg%3E");
+  --so-ico-startup: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 36 36'%3E%3Cpath fill='%23fff' d='M33 18C33 26.28 26.28 33 18 33C9.72 33 3 26.28 3 18C3 11.96 6.57 6.76 12 4.26V8.79C8.97 10.75 7 14.15 7 18C7 24.08 11.92 29 18 29C24.08 29 29 24.08 29 18C29 14.15 27.03 10.75 24 8.79V4.26C29.43 6.76 33 11.96 33 18ZM20 1H16V15H20V1Z'/%3E%3C/svg%3E");
+  --so-ico-openxr: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 36 36'%3E%3Cpath fill='%23fff' d='M33 13.3C33.01 11.2 31.69 9.27 29.72 8.55C25.91 7.45 21.96 6.95 18 7.05C14.04 6.95 10.09 7.45 6.28 8.55C4.31 9.27 2.99 11.2 3 13.3L0 14.05V20.05L3 20.81C3.19 23.43 4.76 25.73 7.16 26.81L10.16 28.08C11.43 28.57 12.87 28.18 13.65 27.08C14.63 25.63 16.27 24.89 18 25.05C19.74 24.89 21.37 25.65 22.34 27.14C23.12 28.24 24.56 28.63 25.83 28.14L28.83 26.87C31.23 25.79 32.8 23.49 32.99 20.87L35.99 20.11V14.11L33 13.3ZM22.16 13C19.41 12.4 16.59 12.4 13.84 13L13.16 10.08C16.36 9.35 19.64 9.35 22.84 10.08L22.16 13Z'/%3E%3C/svg%3E");
+  --so-ico-developer: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 36 36'%3E%3Cpath fill='%23fff' fill-rule='evenodd' clip-rule='evenodd' d='M7.39 28.61C13.25 34.46 22.75 34.46 28.61 28.61C34.46 22.75 34.46 13.25 28.61 7.39C22.75 1.54 13.25 1.54 7.39 7.39C1.54 13.25 1.54 22.75 7.39 28.61ZM21.95 21.95C19.02 24.88 15.29 26.51 11.47 26.85C11.03 26.53 10.62 26.17 10.22 25.78C5.93 21.48 5.93 14.52 10.22 10.22C14.52 5.93 21.48 5.93 25.78 10.22C26.17 10.62 26.53 11.03 26.85 11.47C26.51 15.29 24.88 19.02 21.95 21.95Z'/%3E%3C/svg%3E");
+  --so-ico-internal: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 36 36'%3E%3Cpath fill='%23fff' d='M17.97 3C10.08 3 3.61 9.08 3 16.8L11.05 20.12C11.74 19.66 12.56 19.38 13.45 19.38L17.27 14.21V14.13C17.27 11.01 19.81 8.48 22.93 8.48C26.06 8.48 28.6 11.01 28.6 14.13C28.6 17.25 26.06 19.79 22.93 19.79H22.8L17.7 23.43V23.63C17.7 25.97 15.79 27.87 13.45 27.87C11.39 27.87 9.67 26.41 9.28 24.47L3.52 22.09C5.3 28.38 11.1 33 17.97 33C26.27 33 33 26.28 33 18C33 9.72 26.27 3 17.97 3ZM22.93 17.9C25.02 17.9 26.71 16.21 26.71 14.13C26.71 12.05 25.02 10.36 22.93 10.36C20.85 10.36 19.16 12.05 19.16 14.13C19.16 16.21 20.85 17.9 22.93 17.9Z'/%3E%3C/svg%3E");
+
+  --text-color: var(--so-text-primary);
+  --disabledtext: var(--so-text-disabled);
+  --selectedtext: var(--so-accent);
+  --background-color: var(--so-bg-window);
+  --modalbackground: var(--so-bg-window);
+  --buttondefault: var(--so-bg-control);
+  --buttonhover: var(--so-bg-control-hover);
+
+  --settings-font-weight: 400;
+  --settings-font-weight-title: 600;
+  --settings-control-activated-background: var(--so-bg-control);
+  --settings-control-hover-background: var(--so-bg-control-hover);
+  --settings-control-active-background: #ffffff;
+  --settings-control-background: var(--so-bg-card);
+  --settings-control-background-hover-background: var(--so-bg-content);
+  --settings-control-box-hover-shadow: none;
+  --settings-control-box-active-shadow: none;
+  --settings-control-inner-border-radius: 3px;
+  --settings-control-outer-border-radius: 4px;
+  --settings-button-border-radius: 3px;
+  --settings-side-nav-gradient-a: var(--so-accent);
+  --settings-side-nav-gradient-b: var(--so-accent);
+  --settings-subsection-background-rgb: 14, 20, 27;
+  --settings-subsection-background-a: 0.45;
+  --settings-subsection-border-radius: 3px;
+  --settings-subsection-padding-v: 0.65em;
+  --settings-subsection-padding-h: 0.9em;
+  --dropdown-popover-background-color: #2b2d33;
+  --dropdown-popover-selected-background-color: rgba(26, 159, 255, 0.22);
+
+  /* Replace SteamVR purple advanced palette with native SteamOS controls */
+  --settings-advanced-sidenav-text-color: var(--so-text-secondary);
+  --settings-advanced-sidenav-control-background-color: var(--so-bg-control);
+  --settings-advanced-control-background-color: var(--so-bg-control);
+  --settings-advanced-control-hover-background-color: var(--so-bg-control-hover);
+  --settings-advanced-control-active-background-color: #ffffff;
+
+  --scrollbar-width: 14px;
+  --scrollbar-border-width: 4px;
+  --scrollbar-color: hsla(0, 0%, 100%, 0.18);
+  --scrollbar-color-hover: hsla(0, 0%, 100%, 0.34);
+}
+
+/* ---- VR Overlay scale (1860x1046 @ 1x ~= 0.968x of SteamOS 1920x1080 physical) ---- */
+html.VROverlay .SettingsMain,
+body.SGApp .SettingsMain {
+  --settings-border-radius: 10px;
+  --settings-font-size: 0.72rem;          /* ~23px = SteamOS 16px * 1.45 */
+  --settings-font-size-title: 0.8rem;     /* ~25.6px = SteamOS subheader */
+  --settings-sidebar-min-width: 372px;    /* Exact 20.0% of 1860px (matches SteamOS 384/1920) */
+  --settings-sidebar-max-width: 372px;
+  --settings-sidebar-side-margin: 44px;   /* Matches SteamOS 45px * 0.968 */
+  --settings-sidebar-button-max-height: 61px;
+  --settings-content-padding: 48px;
+  --settings-control-spacing: 9px;        /* SteamOS 6px * 1.5 */
+  --settings-control-default-height: 1.75rem; /* 56px = SteamOS 38-40px * 1.45 */
+  --settings-right-column-width: 364px;   /* Exact SteamOS 250px * 1.5 DPR * 0.968 = 363px */
+  --settings-right-column-width-adjustment: 0px;
+  --settings-right-column-computed-width: calc(var(--settings-right-column-width) - var(--settings-right-column-width-adjustment));
+  --settings-right-column-left-margin: 28px;
+  --settings-control-button-min-padding-h: 28px;
+  --settings-control-button-min-padding-v: 12px;
+}
+
+.SettingsMain .SettingsMainPanel {
+  background: var(--so-bg-window);
+  border-radius: var(--settings-border-radius);
+  overflow: hidden;
+  font-family: "Motiva Sans", Helvetica, sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+
+/* ---- Scoped scrollbars ---- */
+.SettingsMain ::-webkit-scrollbar {
+  width: var(--scrollbar-width);
+  height: var(--scrollbar-width);
+}
+
+.SettingsMain ::-webkit-scrollbar-thumb {
+  border: var(--scrollbar-border-width) solid transparent;
+  background-clip: padding-box;
+  border-radius: 100px;
+  background-color: var(--scrollbar-color);
+}
+
+.SettingsMain ::-webkit-scrollbar-thumb:hover {
+  background-color: var(--scrollbar-color-hover);
+}
+
+/* ---- Left Sidebar (SteamOS PagedSettingsDialog_PageListColumn, 20.0% width) ---- */
+.SettingsMain .SettingsSidebar {
+  background: var(--so-bg-sidebar);
+  padding-top: 24px;
+  padding-bottom: 20px;
+  border-right: none;
+}
+
+.SettingsMain .SettingsSidebar .Header {
+  color: var(--so-text-bright);
+  font-size: 1.03rem;
+  line-height: 1.27;
+  font-weight: 700;
+  margin-left: var(--settings-sidebar-side-margin);
+  margin-right: 20px;
+  margin-top: 4px;
+  margin-bottom: 18px;
+  letter-spacing: 0;
+}
+
+.SettingsMain .SettingsSidebarButton {
+  flex-grow: 0;
+  height: 61px;
+  min-height: 61px;
+  padding: 0 24px 0 41px; /* 3px border-left + 41px = 44px exact SteamOS inset */
+  border-left: 3px solid transparent;
+  background-clip: padding-box;
+  box-sizing: border-box;
+  align-items: center;
+  color: var(--so-text-secondary);
+  transition: background-color 120ms ease-out, border-color 120ms ease-out, color 120ms ease-out;
+}
+
+/* Inset SteamOS horizontal separators between logical sidebar groups (44px inset) */
+.SettingsMain .SettingsSidebarButton[data-vr-section="controller"],
+.SettingsMain .SettingsSidebarButton[data-vr-section="startup"] {
+  margin-top: 25px;
+}
+
+.SettingsMain .SettingsSidebarButton[data-vr-section="controller"]::after,
+.SettingsMain .SettingsSidebarButton[data-vr-section="startup"]::after {
+  content: "";
+  position: absolute;
+  left: 41px; /* 44px from sidebar left edge minus 3px border-left */
+  right: 44px;
+  top: -13px;
+  height: 1.5px;
+  background: hsla(0, 0%, 100%, 0.1);
+  pointer-events: none;
+}
+
+/* Repurpose ::before into SteamOS 29px (20px * 1.45) sidebar icon */
+.SettingsMain .SettingsSidebarButton::before {
+  content: "";
+  position: static;
+  display: block;
+  width: 29px;
+  height: 29px;
+  flex-shrink: 0;
+  margin-right: 23px;
+  border-radius: 0;
+  box-shadow: none;
+  opacity: 0.88;
+  transform: none;
+  background: none;
+  background-color: currentColor;
+  -webkit-mask: var(--so-btn-icon, var(--so-ico-general)) center / contain no-repeat;
+  mask: var(--so-btn-icon, var(--so-ico-general)) center / contain no-repeat;
+  transition: opacity 120ms ease-out, transform 220ms cubic-bezier(0.17, 0.45, 0.14, 0.83);
+}
+
+.SettingsMain .SettingsSidebarButton[data-vr-section="general"] { --so-btn-icon: var(--so-ico-general); }
+.SettingsMain .SettingsSidebarButton[data-vr-section="internet"] { --so-btn-icon: var(--so-ico-internet); }
+.SettingsMain .SettingsSidebarButton[data-vr-section="playarea"] { --so-btn-icon: var(--so-ico-playarea); }
+.SettingsMain .SettingsSidebarButton[data-vr-section="dashboard"] { --so-btn-icon: var(--so-ico-dashboard); }
+.SettingsMain .SettingsSidebarButton[data-vr-section="controller"] { --so-btn-icon: var(--so-ico-controller); }
+.SettingsMain .SettingsSidebarButton[data-vr-section="video"] { --so-btn-icon: var(--so-ico-video); }
+.SettingsMain .SettingsSidebarButton[data-vr-section="audio"] { --so-btn-icon: var(--so-ico-audio); }
+.SettingsMain .SettingsSidebarButton[data-vr-section="camera"] { --so-btn-icon: var(--so-ico-camera); }
+.SettingsMain .SettingsSidebarButton[data-vr-section="startup"] { --so-btn-icon: var(--so-ico-startup); }
+.SettingsMain .SettingsSidebarButton[data-vr-section="openxr"],
+.SettingsMain .SettingsSidebarButton[data-vr-section="vrlink"] { --so-btn-icon: var(--so-ico-openxr); }
+.SettingsMain .SettingsSidebarButton[data-vr-section="developer"] { --so-btn-icon: var(--so-ico-developer); }
+.SettingsMain .SettingsSidebarButton[data-vr-section="internal"] { --so-btn-icon: var(--so-ico-internal); }
+
+body .SettingsMain .SettingsSidebarButton:hover {
+  background-color: hsla(0, 0%, 100%, 0.05);
+  color: var(--so-text-bright);
+}
+
+body .SettingsMain .SettingsSidebarButton:hover::before {
+  opacity: 1;
+}
+
+/* Exact SteamOS sp.css Active vs Focused sidebar states:
+   - Sidebar focused (after clicking a sidebar item): 0.40 blue fade + solid 3px #1a9fff left bar
+   - Sidebar unfocused (after clicking away into content): 0.22 blue fade + transparent left border */
+body .SettingsMain .SettingsSidebarButton.Active {
+  background: linear-gradient(90deg, rgba(26, 159, 255, 0.22) 0%, rgba(26, 159, 255, 0) 100%);
+  border-left-color: transparent;
+  color: var(--so-text-bright);
+}
+
+body .SettingsMain .SettingsSidebarButton.Active::before {
+  opacity: 1;
+  transform: scale(1.06);
+}
+
+body .SettingsMain .SettingsSidebarButton.Active:hover {
+  background-color: hsla(0, 0%, 100%, 0.05);
+}
+
+body .SettingsMain .SettingsSidebar[data-vr-sidebar-focus="1"] .SettingsSidebarButton.Active {
+  background: linear-gradient(90deg, rgba(26, 159, 255, 0.4) 0%, rgba(26, 159, 255, 0) 100%);
+  border-left-color: var(--so-accent);
+}
+
+body .SettingsMain .SettingsSidebar[data-vr-sidebar-focus="1"] .SettingsSidebarButton.Active:hover {
+  background-color: hsla(0, 0%, 100%, 0.05);
+}
+
+.SettingsMain .SettingsSidebarButton .Label,
+body.SGApp .SettingsMain .SettingsSidebarButton .Label {
+  color: inherit;
+  font-size: var(--settings-font-size);
+  font-weight: 400;
+  line-height: 1;
+  padding-top: 3px; /* Compensates measured -3.0px Motiva Sans baseline offset vs icon */
+  margin: 0;
+  transition: color 120ms ease-out, transform 220ms cubic-bezier(0.17, 0.45, 0.14, 0.83);
+  transform-origin: 0% 50%;
+}
+
+.SettingsMain .SettingsSidebarButton.Active .Label,
+body.SGApp .SettingsMain .SettingsSidebarButton.Active .Label {
+  color: var(--so-text-bright);
+  font-weight: 400;
+  transform: scale(1.06);
+}
+
+/* Sidebar bottom Advanced Settings toggle with matching inset separator */
+.SettingsMain .SettingsSidebar .Bottom {
+  position: relative;
+  width: 100%;
+  margin-top: 14px;
+  padding: 20px var(--settings-sidebar-side-margin) 4px;
+  border-top: none;
+  box-sizing: border-box;
+}
+
+.SettingsMain .SettingsSidebar .Bottom::before {
+  content: "";
+  position: absolute;
+  left: var(--settings-sidebar-side-margin);
+  right: var(--settings-sidebar-side-margin);
+  top: 0;
+  height: 1.5px;
+  background: hsla(0, 0%, 100%, 0.1);
+}
+
+.SettingsMain .SettingsSidebar .Bottom .Label {
+  color: var(--so-text-secondary);
+  font-size: 0.65rem;
+  font-weight: 500;
+  padding-bottom: 10px;
+}
+
+.SettingsMain .SettingsSidebar .AdvancedSettingsToggle.Active .Label {
+  color: var(--so-text-bright);
+}
+
+/* ---- Right Content Column (SteamOS PagedSettingDialog_ContentColumn) ---- */
+.SettingsMain .SettingsPageContainer {
+  background: var(--so-bg-content);
+  padding: 34px 56px 48px;
+}
+
+/* Native SteamOS Page Header: clean text-only bold title (no logo/icon) */
+.SettingsMain .SettingsPageContainer[data-vr-active-title]::before {
+  content: attr(data-vr-active-title);
+  display: block;
+  flex-shrink: 0;
+  margin-bottom: 22px;
+  color: var(--so-text-bright);
+  font-size: 1.03rem; /* ~33px = SteamOS DialogHeader 22px * 1.5 */
+  font-weight: 700;
+  line-height: 1.25;
+}
+
+.SettingsMain .SettingsPageContainer hr,
+.SettingsMain.Overlay .SettingsPageContainer hr {
+  border: 0;
+  border-top: 1px solid hsla(0, 0%, 100%, 0.08);
+  height: 1px;
+  opacity: 1;
+  margin: 13px 0 22px 0;
+}
+
+/* ---- Section Headings & Sub-headers (SteamOS Info / Mods subheader look) ---- */
+.SettingsMain .SettingsPageContainer .SettingsItem .Label.Title,
+.SettingsMain .SettingsPageContainer .SettingsItem.Label.Title,
+.SettingsMain .SettingsSubTitle,
+.SettingsMain h1 {
+  color: var(--so-text-bright);
+  font-size: var(--settings-font-size-title);
+  font-weight: 600;
+  opacity: 1;
+  letter-spacing: 0;
+}
+
+.SettingsMain .SettingsPageContainer .SettingsItem .Label.Title.Large {
+  font-size: 0.875rem; /* 28px, refined below the 34px page header */
+  font-weight: 600;
+}
+
+/* Standalone heading rows sit cleanly above card stacks */
+.SettingsMain .SettingsPageContainer > .SettingsItem:has(> .Label.Title):not(:has(.ButtonControl, .SegmentedControlGroup, .SliderControl, .RadioButtonsSet, .ColorSwatchGroup, input, textarea)) {
+  margin-top: 20px;
+  margin-bottom: 10px;
+}
+
+.SettingsMain .SettingsPageContainer > .SettingsItem:first-child:has(> .Label.Title) {
+  margin-top: 0;
+}
+
+/* ---- SteamOS Card Rows (.Field.Background: #23262e, 3px radius, 9px gap) ---- */
+/* Pure wrapper SettingsItem (wraps a child SettingsItem and has NO direct .Label) stays transparent */
+.SettingsMain .SettingsPageContainer .SettingsItem {
+  flex-shrink: 0;
+}
+
+.SettingsMain .SettingsPageContainer .SettingsItem:has(> .SettingsItem):not(:has(> .Label)) {
+  display: block;
+  background: transparent;
+  padding: 0;
+  margin-bottom: var(--settings-control-spacing);
+}
+
+.SettingsMain .SettingsPageContainer .SettingsItem:has(> .SettingsItem):not(:has(> .Label)) > .SettingsItem:last-child {
+  margin-bottom: 0;
+}
+
+/* Actual top-level setting cards (including labeled outer rows like Display Brightness!)
+   Exclude lone full-width buttons (e.g. Reset Defaults) so they sit cleanly without double-boxing */
+.SettingsMain .SettingsPageContainer .SettingsItem:not(.Label):not(:has(> .SettingsItem):not(:has(> .Label))):not(:has(> .ButtonControl:only-child)):has(.ButtonControl, .SegmentedControlGroup, .SliderControl, .RadioButtonsSet, .ColorSwatchGroup, .Subsection, .SettingsItemValueLabel, input, textarea) {
+  background: var(--so-bg-card);
+  border-radius: var(--settings-control-inner-border-radius);
+  padding: 16px 26px;
+  min-height: 88px;
+  box-sizing: border-box;
+  align-items: center;
+  transition: background-color 140ms ease-out;
+}
+
+/* Subtle row hover highlight on simple leaf cards (SteamOS hover surface) */
+.SettingsMain .SettingsPageContainer .SettingsItem:not(.Label):not(:has(> .SettingsItem):not(:has(> .Label))):not(:has(> .ButtonControl:only-child)):not(:has(.Subsection)):has(.ButtonControl, .SegmentedControlGroup, .SliderControl, .RadioButtonsSet, .ColorSwatchGroup, input, textarea):hover {
+  background: #2c313b;
+}
+
+.SettingsMain .SettingsPageContainer .SettingsItem:has(> .ButtonControl:only-child) {
+  background: transparent;
+  padding: 0;
+}
+
+/* Lone action/navigation buttons in card stacks (e.g. Per-Application Video Settings,
+   Edit Chaperone Appearance, Choose Startup Overlay Apps) match native SteamOS clickable #23262e rows */
+.SettingsMain .SettingsPageContainer .SettingsItem:not(.ResetDefaultButton):has(> .ButtonControl:only-child) > .ButtonControl {
+  background-color: var(--so-bg-card);
+  color: var(--so-text-primary);
+  min-height: 88px;
+  padding: 16px 26px;
+  justify-content: flex-start;
+  text-align: left;
+  border-radius: var(--settings-control-inner-border-radius);
+}
+
+.SettingsMain .SettingsPageContainer .SettingsItem:not(.ResetDefaultButton):has(> .ButtonControl:only-child) > .ButtonControl::after {
+  content: "";
+  width: 11px;
+  height: 11px;
+  flex-shrink: 0;
+  margin-left: auto;
+  margin-right: 8px;
+  border: solid var(--so-text-secondary);
+  border-width: 0 2.5px 2.5px 0;
+  transform: rotate(-45deg);
+  transition: border-color 140ms ease-out;
+}
+
+.SettingsMain .SettingsPageContainer .SettingsItem:not(.ResetDefaultButton):has(> .ButtonControl:only-child) > .ButtonControl:has(> .Badge) > .Badge {
+  margin-left: auto;
+}
+
+.SettingsMain .SettingsPageContainer .SettingsItem:not(.ResetDefaultButton):has(> .ButtonControl:only-child) > .ButtonControl:has(> .Badge)::after {
+  margin-left: 18px;
+}
+
+/* Lone nav rows that already have a trailing icon (e.g. Show Binding UI pop-out):
+   left-align the label and let the native icon replace our ::after chevron */
+.SettingsMain .SettingsPageContainer .SettingsItem:not(.ResetDefaultButton):has(> .ButtonControl:only-child) > .ButtonControl.WithIcon > span {
+  text-align: left;
+  margin-left: 0;
+  margin-right: 16px;
+}
+
+.SettingsMain .SettingsPageContainer .SettingsItem:not(.ResetDefaultButton):has(> .ButtonControl:only-child) > .ButtonControl.WithIcon > .Icon {
+  width: 22px;
+  height: 22px;
+  margin: 0 0 0 auto;
+  flex-shrink: 0;
+}
+
+.SettingsMain .SettingsPageContainer .SettingsItem:not(.ResetDefaultButton):has(> .ButtonControl:only-child) > .ButtonControl.WithIcon > .Icon path {
+  fill: var(--so-text-secondary);
+  transition: fill 140ms ease-out;
+}
+
+.SettingsMain .SettingsPageContainer .SettingsItem:not(.ResetDefaultButton):has(> .ButtonControl:only-child) > .ButtonControl.WithIcon:not(.Disabled):hover > .Icon path {
+  fill: var(--so-text-bright);
+}
+
+.SettingsMain .SettingsPageContainer .SettingsItem:not(.ResetDefaultButton):has(> .ButtonControl:only-child) > .ButtonControl.WithIcon::after {
+  display: none;
+}
+
+.SettingsMain .SettingsPageContainer .SettingsItem:not(.ResetDefaultButton):has(> .ButtonControl:only-child) > .ButtonControl:not(.Disabled):hover {
+  background-color: #2c313b;
+  color: var(--so-text-bright);
+}
+
+.SettingsMain .SettingsPageContainer .SettingsItem:not(.ResetDefaultButton):has(> .ButtonControl:only-child) > .ButtonControl:not(.Disabled):hover::after {
+  border-color: var(--so-text-bright);
+}
+
+.SettingsMain .SettingsPageContainer .SettingsItem:not(.ResetDefaultButton):has(> .ButtonControl:only-child) > .ButtonControl:not(.Disabled):active {
+  background-color: var(--so-bg-card-hover);
+  color: var(--so-text-bright);
+}
+
+.SettingsMain .SettingsPageContainer .SettingsItem.ResetDefaultButton {
+  margin-top: 20px;
+}
+
+.SettingsMain .SettingsPageContainer .SettingsItem.ResetDefaultButton > .ButtonControl {
+  background-color: hsla(0, 0%, 100%, 0.12);
+  min-height: 58px;
+}
+
+.SettingsMain .SettingsPageContainer .SettingsItem.ResetDefaultButton > .ButtonControl:not(.Disabled):hover {
+  background-color: hsla(0, 0%, 100%, 0.2);
+}
+
+/* Hide empty SettingsItem placeholders (e.g. conditional sub-notes in AppVideoModal) */
+.SettingsMain .SettingsItem:empty {
+  display: none !important;
+}
+
+.SettingsMain .SettingsPageContainer .SettingsItem:not(.Label):hover > .Label {
+  color: var(--so-text-bright);
+}
+
+/* Labeled outer card containing an inner .SettingsItem.Slider (e.g., Display Brightness):
+   stack label cleanly above full-width slider inside the SAME #23262e SteamOS card! */
+.SettingsMain .SettingsPageContainer .SettingsItem:has(> .Label):has(> .SettingsItem.Slider) {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 12px;
+}
+
+.SettingsMain .SettingsPageContainer .SettingsItem:has(> .Label):has(> .SettingsItem.Slider) > .Label {
+  padding-right: 0;
+  align-self: flex-start;
+}
+
+.SettingsMain .SettingsPageContainer .SettingsItem:has(> .Label):has(> .SettingsItem.Slider) > .SettingsItem.Slider {
+  display: block !important;
+  background: transparent !important;
+  padding: 0 !important;
+  margin: 0 !important;
+  min-height: 0 !important;
+  width: 100%;
+  box-shadow: none !important;
+}
+
+/* Standalone SettingsSlider cards with label + slider (e.g. Display Sharpening):
+   match the exact same clean SteamOS stacked slider card layout! */
+.SettingsMain .SettingsPageContainer > .SettingsItem.Slider:has(> .Label) {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 12px;
+}
+
+.SettingsMain .SettingsPageContainer > .SettingsItem.Slider:has(> .Label) > .Label {
+  padding-right: 0;
+  align-self: flex-start;
+}
+
+/* ---- Labels & Explainers (SteamOS FieldLabel & FieldDescription) ---- */
+.SettingsMain .SettingsItem .Label,
+.SettingsMain .SettingsItem.Label {
+  color: var(--so-text-primary);
+  font-size: var(--settings-font-size);
+  font-weight: 400;
+  line-height: 1.3;
+}
+
+.SettingsMain .SettingsItem > .SettingsExplainer {
+  color: var(--so-text-secondary);
+  font-size: 0.58rem; /* ~18.5px = SteamOS 12px * 1.5 */
+  line-height: 1.38;
+  opacity: 1;
+  margin-top: 8px;
+}
+
+.SettingsMain .SettingsItemValueLabel,
+.SettingsMain .SettingsItemValueInfo {
+  color: var(--so-text-secondary);
+  font-size: 0.62rem;
+  font-style: normal;
+  opacity: 1;
+  line-height: 1.4;
+}
+
+/* ---- Subsections & SubsectionStem (clean SteamOS dark inset, no blue stripe) ---- */
+.SettingsMain .Subsection {
+  --settings-right-column-width-adjustment: 48px;
+  --settings-right-column-computed-width: calc(var(--settings-right-column-width) - var(--settings-right-column-width-adjustment));
+  background: var(--so-bg-well);
+  padding: 16px 20px;
+  border-radius: var(--settings-control-inner-border-radius);
+  border: 1px solid hsla(0, 0%, 100%, 0.06);
+}
+
+.SettingsMain .SettingsPageContainer > .Subsection {
+  --settings-right-column-width-adjustment: 0px;
+  --settings-right-column-computed-width: calc(var(--settings-right-column-width) - var(--settings-right-column-width-adjustment));
+  background: var(--so-bg-card);
+  border: none;
+  padding: 20px 26px;
+}
+
+.SettingsMain .SettingsPageContainer > .Subsection.Top {
+  margin: 0 0 18px 0;
+  border-radius: var(--settings-control-inner-border-radius);
+  background: var(--so-bg-card);
+  border: none;
+}
+
+.SettingsMain .Subsection.WithStem {
+  margin-right: 0;
+  margin-top: 14px;
+  border-top-right-radius: var(--settings-control-inner-border-radius);
+}
+
+.SettingsMain .SubsectionStem:not(.Hidden) {
+  padding: 0;
+  margin: 0;
+  background: transparent;
+  border-radius: 0;
+}
+
+.SettingsMain .SubsectionStem:not(.Hidden)::before {
+  display: none;
+}
+
+.SettingsMain .SettingsItem > .Label:not(.Spanning) + .SubsectionStem.Label:not(.Hidden):nth-child(2),
+.SettingsMain .SettingsItem .Label.Resolution {
+  width: var(--settings-right-column-computed-width);
+  box-sizing: border-box;
+  padding-left: 0;
+  padding-right: 0;
+  align-items: center;
+}
+
+/* Fix Frame Limit slider nested inside .Label.Right.Resolution overflowing into scrollbar */
+.SettingsMain .SettingsItem .Label.Resolution > .SettingsItem.Slider {
+  display: block !important;
+  width: 100% !important;
+  min-height: 0 !important;
+  padding: 0 !important;
+  margin: 0 !important;
+  border: none !important;
+  background: transparent !important;
+  box-shadow: none !important;
+}
+
+/* Slider-bearing Subsections (Resolution Per Eye, Field of View, World Scale)
+   sit directly inside the #23262e card without a black inner box, matching Display Brightness/Sharpness */
+.SettingsMain .SettingsItem:has(> .SubsectionStem.Label.Resolution) > .Subsection.WithStem {
+  background: transparent;
+  border: none;
+  padding: 0;
+  margin-top: 12px;
+}
+
+.SettingsMain .SettingsItem:has(> .SubsectionStem.Label.Resolution) > .Subsection.WithStem > .SettingsItem.Slider {
+  padding: 0 !important;
+}
+
+.SettingsMain .SettingsItem:has(> .SubsectionStem.Label.Resolution) > .Subsection.WithStem > .SettingsItem.Slider:hover {
+  background: transparent !important;
+}
+
+/* Align Resolution / FOV value readouts cleanly flush-right above their slider */
+.SettingsMain .SettingsItem .SubsectionStem.Label.Resolution {
+  justify-content: flex-end;
+  gap: 12px;
+  color: var(--so-text-secondary);
+  font-size: 0.68rem;
+}
+
+.SettingsMain .SettingsItem .SubsectionStem.Label.Resolution .Dimensions {
+  flex-grow: 0;
+  padding: 0;
+}
+
+.SettingsMain .SettingsItem .SubsectionStem.Label.Resolution .Percentage {
+  padding: 0;
+  color: var(--so-text-primary);
+  font-weight: 500;
+}
+
+/* Keep rows inside NESTED .Subsection (inside a SettingsItem) flat with crisp 1px separators */
+.SettingsMain .SettingsItem .Subsection .SettingsItem:not(.Label) {
+  background: transparent !important;
+  box-shadow: none !important;
+  border-radius: 0;
+  min-height: 0 !important;
+  padding: 12px 4px;
+  margin-bottom: 0;
+}
+
+.SettingsMain .SettingsItem .Subsection .SettingsItem:not(.Label):not(:last-child):not(:has(+ .SettingsItem:empty)) {
+  border-bottom: 1px solid hsla(0, 0%, 100%, 0.08);
+}
+
+.SettingsMain .SettingsItem .Subsection .SettingsItem:not(.Label):hover {
+  background: hsla(0, 0%, 100%, 0.04) !important;
+  border-radius: 3px;
+}
+
+/* ---- Buttons (SteamOS button.DialogButton) ---- */
+.SettingsMain .ButtonControl {
+  background-color: var(--so-bg-control);
+  color: var(--so-text-primary);
+  border-radius: var(--settings-control-inner-border-radius);
+  text-transform: none;
+  font-weight: 400;
+  font-size: var(--settings-font-size);
+  line-height: 1.25;
+  box-shadow: none;
+  align-items: center;
+  transition: background-color 140ms ease-out, color 140ms ease-out;
+}
+
+.SettingsMain .ButtonControl:not(.Disabled):hover {
+  background-color: var(--so-bg-control-hover);
+  color: var(--so-text-bright);
+  box-shadow: none;
+}
+
+.SettingsMain .ButtonControl:not(.Disabled):active {
+  background-color: var(--so-bg-control-active);
+  color: #23262e;
+  box-shadow: none;
+}
+
+.SettingsMain .ButtonControl:not(.Disabled):active .Icon path,
+.SettingsMain .ButtonControl:not(.Disabled):active .SVGIcon_Button path {
+  fill: #23262e;
+}
+
+.SettingsMain .ButtonControl.Disabled,
+.SettingsMain .ButtonControl.Disabled:hover {
+  opacity: 0.4;
+  background-color: #131418;
+  color: var(--so-text-bright);
+  box-shadow: none;
+}
+
+/* Primary / Colorful buttons: flat SteamOS #1a9fff */
+.SettingsMain .ButtonControl.Colorful,
+.SettingsMain .ButtonControl.Colorful:not(.Disabled):hover {
+  background-color: var(--so-accent);
+  color: var(--so-text-bright);
+  font-weight: 500;
+}
+
+.SettingsMain .ButtonControl.Colorful::before,
+.SettingsMain .ButtonControl.Colorful::after {
+  display: none;
+}
+
+.SettingsMain .ButtonControl.Colorful:not(.Disabled):hover {
+  background-color: var(--so-accent-hover);
+}
+
+.SettingsMain .ButtonControl.Colorful:not(.Disabled):active {
+  background-color: var(--so-accent-active);
+  color: var(--so-text-bright);
+}
+
+.SettingsMain .ButtonControl > .Badge {
+  background: hsla(0, 0%, 100%, 0.12);
+  color: var(--so-text-secondary);
+  border-radius: 3px;
+  font-size: 0.6rem;
+  font-weight: 500;
+  line-height: 1;
+  padding: 8px 13px 5px;
+  opacity: 1;
+}
+
+.SettingsMain .ButtonControl > .Badge.DriversBlocked {
+  color: #ffc82c;
+}
+
+/* ---- Segmented Controls (multi-option & custom-label 2-option like Hide/Show, Auto/Custom) ---- */
+.SettingsMain .SettingsItem.SegmentedControl .SegmentedControlGroup {
+  filter: none;
+  border-radius: var(--settings-control-inner-border-radius);
+  padding: 3px;
+  box-sizing: border-box;
+  background: var(--so-bg-well);
+}
+
+.SettingsMain .SettingsItem.SegmentedControl .SegmentedControlGroup::before {
+  display: none;
+}
+
+.SettingsMain .SettingsItem.SegmentedControl .SegmentedControlGroup::after {
+  top: 3px;
+  bottom: 3px;
+  left: 3px;
+  width: calc((100% - 6px) / var(--item-count));
+  background: var(--so-bg-control-hover);
+  border-radius: 2px;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.3);
+}
+
+.SettingsMain .SettingsItem.SegmentedControl .SegmentedControlGroup:hover::after {
+  background: hsla(0, 0%, 100%, 0.28);
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.35);
+}
+
+.SettingsMain .SettingsItem.SegmentedControl .SegmentedControlGroup:active::after {
+  box-shadow: none;
+}
+
+.SettingsMain .SettingsItem.SegmentedControl .SegmentedControlGroupOption {
+  padding: 0.28em 0.65em;
+}
+
+.SettingsMain .SettingsItem.SegmentedControl .SegmentedControlGroupOption > span {
+  font-weight: 400;
+  color: var(--so-text-muted);
+  opacity: 1 !important;
+  transition: color 140ms ease-out;
+}
+
+.SettingsMain .SettingsItem.SegmentedControl .SegmentedControlGroupOption:hover > span {
+  color: var(--so-text-primary);
+}
+
+.SettingsMain .SettingsItem.SegmentedControl .SegmentedControlGroupOption.Active > span {
+  color: var(--so-text-bright);
+  font-weight: 500;
+}
+
+.SettingsMain .SettingsItem.SegmentedControl .SegmentedControlGroupOption:not(:first-child)::before {
+  background: hsla(0, 0%, 100%, 0.12);
+}
+
+/* ---- Native SteamOS Pill Toggle Switches (true Off/On and Enable/Disable DualValue controls) ---- */
+/* Exact sp.css .Toggle geometry scaled 1.5x: 57px x 33px pill, #1a9fff rail, 33px white thumb.
+   Supports both normal ("1": index 0=Off, 1=On) and inverted ("inv": index 0=Enable, 1=Disable) polarity. */
+.SettingsMain .SettingsItem.SegmentedControl .SubsectionStem:has(> .SegmentedControlGroup.DualValue[data-vr-pill="1"]),
+.SettingsMain .SettingsItem.SegmentedControl .SubsectionStem:has(> .SegmentedControlGroup.DualValue[data-vr-pill="inv"]) {
+  justify-self: end;
+  display: flex;
+  justify-content: flex-end;
+  align-items: center;
+}
+
+.SettingsMain .SettingsItem.SegmentedControl .SegmentedControlGroup.DualValue[data-vr-pill="1"] {
+  --so-pill-on: var(--item-value-index, 0);
+}
+
+.SettingsMain .SettingsItem.SegmentedControl .SegmentedControlGroup.DualValue[data-vr-pill="inv"] {
+  --so-pill-on: calc(1 - var(--item-value-index, 0));
+}
+
+.SettingsMain .SettingsItem.SegmentedControl .SegmentedControlGroup.DualValue[data-vr-pill="1"],
+.SettingsMain .SettingsItem.SegmentedControl .SegmentedControlGroup.DualValue[data-vr-pill="inv"] {
+  width: 57px !important;
+  height: 33px !important;
+  min-height: 33px !important;
+  padding: 0 !important;
+  border-radius: 9999px !important;
+  background: hsla(0, 0%, 100%, 0.15) !important;
+  overflow: hidden;
+  position: relative;
+  align-self: center;
+  margin-right: 4px;
+  transition: box-shadow 100ms ease-in;
+}
+
+.SettingsMain .SettingsItem.SegmentedControl .SegmentedControlGroup.DualValue[data-vr-pill="1"]:not(.Disabled):hover,
+.SettingsMain .SettingsItem.SegmentedControl .SegmentedControlGroup.DualValue[data-vr-pill="inv"]:not(.Disabled):hover {
+  box-shadow: 0 0 0 6px hsla(0, 0%, 100%, 0.28);
+}
+
+.SettingsMain .SettingsItem.SegmentedControl .SegmentedControlGroup.DualValue[data-vr-pill="1"].Disabled,
+.SettingsMain .SettingsItem.SegmentedControl .SegmentedControlGroup.DualValue[data-vr-pill="inv"].Disabled {
+  opacity: 0.45;
+  background: #67707b !important;
+}
+
+.SettingsMain .SettingsItem.SegmentedControl .SegmentedControlGroup.DualValue[data-vr-pill="1"]::before,
+.SettingsMain .SettingsItem.SegmentedControl .SegmentedControlGroup.DualValue[data-vr-pill="inv"]::before {
+  display: block !important;
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: var(--so-accent) !important;
+  opacity: 1 !important;
+  border-radius: 9999px !important;
+  transform: translateX(calc(-100% + var(--so-pill-on, 0) * 100%));
+  transition: transform 200ms ease-out !important;
+  z-index: 1;
+}
+
+.SettingsMain .SettingsItem.SegmentedControl .SegmentedControlGroup.DualValue[data-vr-pill="1"].Disabled::before,
+.SettingsMain .SettingsItem.SegmentedControl .SegmentedControlGroup.DualValue[data-vr-pill="inv"].Disabled::before {
+  opacity: 0 !important;
+}
+
+.SettingsMain .SettingsItem.SegmentedControl .SegmentedControlGroup.DualValue[data-vr-pill="1"]::after,
+.SettingsMain .SettingsItem.SegmentedControl .SegmentedControlGroup.DualValue[data-vr-pill="inv"]::after {
+  content: "";
+  position: absolute;
+  left: 0 !important;
+  top: 0 !important;
+  bottom: 0 !important;
+  width: 33px !important;
+  height: 33px !important;
+  background: #ffffff !important;
+  border-radius: 9999px !important;
+  box-shadow: 0 0 7px rgba(0, 0, 0, 0.35) !important;
+  transform: translateX(calc(var(--so-pill-on, 0) * 24px)) !important;
+  transition: transform 200ms cubic-bezier(0.1, 0.12, 0.53, 1.72) !important;
+  z-index: 2;
+  pointer-events: none;
+}
+
+.SettingsMain .SettingsItem.SegmentedControl .SegmentedControlGroup.DualValue[data-vr-pill="1"].Disabled::after,
+.SettingsMain .SettingsItem.SegmentedControl .SegmentedControlGroup.DualValue[data-vr-pill="inv"].Disabled::after {
+  background: #8b929a !important;
+}
+
+.SettingsMain .SettingsItem.SegmentedControl .SegmentedControlGroup.DualValue[data-vr-pill="1"] .SegmentedControlGroupOption,
+.SettingsMain .SettingsItem.SegmentedControl .SegmentedControlGroup.DualValue[data-vr-pill="inv"] .SegmentedControlGroupOption {
+  width: 50% !important;
+  height: 100% !important;
+  padding: 0 !important;
+  opacity: 0 !important;
+  z-index: 3;
+}
+
+.SettingsMain .SettingsItem.SegmentedControl .SegmentedControlGroup.DualValue[data-vr-pill="1"] .SegmentedControlGroupOption::before,
+.SettingsMain .SettingsItem.SegmentedControl .SegmentedControlGroup.DualValue[data-vr-pill="inv"] .SegmentedControlGroupOption::before {
+  display: none !important;
+}
+
+/* ---- Sliders (exact SteamOS 9px #1a9fff filled rail + solid white thumb) ---- */
+.SettingsMain .SliderControl:not(.Vertical) {
+  margin-top: 0;
+}
+
+.SettingsMain .SliderControl:not(.Color) {
+  --slider-thickness: 36px;
+  --track-thickness: 9px;
+  --handle-length: var(--slider-thickness);
+  --handle-thickness: var(--slider-thickness);
+}
+
+.SettingsMain .SliderControl.ValueOnHandle:not(.Color) {
+  --slider-thickness: 46px;
+  --handle-length: 76px;
+}
+
+/* Custom handle-pill readouts mirrored from FPS / FOV % labels */
+.SettingsMain .SliderControl[data-vr-has-pill-val="pct"]:not(.Color) {
+  --slider-thickness: 46px;
+  --handle-length: 76px;
+}
+
+.SettingsMain .SliderControl[data-vr-has-pill-val="fps"]:not(.Color) {
+  --slider-thickness: 46px;
+  --handle-length: 104px;
+}
+
+.SettingsMain .SliderControl[data-vr-has-pill-val]:not(.Color) .Handle {
+  align-items: center;
+  justify-content: center;
+}
+
+.SettingsMain .SliderControl[data-vr-has-pill-val]:not(.Color) .Handle > .RangeLabel:empty {
+  display: none;
+}
+
+.SettingsMain .SliderControl[data-vr-has-pill-val]:not(.Color) .Handle::after {
+  content: attr(data-vr-pill-val);
+  color: #0e141b;
+  font-weight: 700;
+  font-size: 0.6rem; /* ~19px, uniform across all slider pills */
+  line-height: 1;
+  white-space: nowrap;
+  transform: translateY(1.5px);
+}
+
+.SettingsMain .SliderControl:not(.Color):not(.Vertical) .Track {
+  opacity: 1 !important;
+  border-radius: 999px;
+  --so-fill: calc(var(--handle-length) * 0.5 + var(--slider-value, 0) * (100% - var(--handle-length)));
+  background: linear-gradient(
+    to right,
+    var(--so-accent) 0%,
+    var(--so-accent) var(--so-fill),
+    hsla(0, 0%, 100%, 0.15) var(--so-fill),
+    hsla(0, 0%, 100%, 0.15) 100%
+  );
+}
+
+.SettingsMain .SliderControl.Disabled:not(.Color):not(.Vertical) .Track {
+  background: linear-gradient(
+    to right,
+    #67707b 0%,
+    #67707b var(--so-fill),
+    hsla(0, 0%, 100%, 0.1) var(--so-fill),
+    hsla(0, 0%, 100%, 0.1) 100%
+  );
+}
+
+.SettingsMain .SliderControl:not(.Color) .Track .Detent {
+  background: hsla(0, 0%, 100%, 0.6);
+  width: 3px;
+}
+
+.SettingsMain .SliderControl:not(.Color) .Handle {
+  background: #ffffff;
+  border: 3px solid transparent;
+  border-radius: 9999px;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.45);
+}
+
+.SettingsMain .SliderControl:not(.Color):hover .Handle,
+.SettingsMain .SliderControl:not(.Color).Sliding .Handle {
+  background-color: #ffffff;
+  border-color: rgba(26, 159, 255, 0.35);
+  box-shadow: 0 0 0 5px hsla(0, 0%, 100%, 0.15), 0 2px 8px rgba(0, 0, 0, 0.5);
+}
+
+.SettingsMain .SliderControl.Disabled:not(.Color) .Handle {
+  background: #8b929a;
+}
+
+.SettingsMain .SliderControl:not(.Color) .HandleCircle {
+  display: none;
+}
+
+.SettingsMain .SliderControl.ValueOnHandle:not(.Color) .Handle,
+.SettingsMain .SliderControl.ValueOnHandle:not(.Color) .Handle.SmallerText {
+  align-items: center;
+  justify-content: center;
+  font-size: inherit;
+}
+
+.SettingsMain .SliderControl.ValueOnHandle:not(.Color) .Handle > .RangeLabel {
+  color: #0e141b;
+  font-weight: 700;
+  font-size: 0.6rem; /* ~19px, identical across 40%, 100%, 72 FPS */
+  line-height: 1;
+  white-space: nowrap;
+  transform: translateY(1.5px);
+}
+
+.SettingsMain .SettingsItem.Slider .SliderMinMaxLabels {
+  color: var(--so-text-muted);
+  opacity: 1;
+  font-size: 0.55rem;
+  margin-top: 6px;
+}
+
+/* ---- Dropdowns & Popovers (SteamOS DialogDropDown / DialogDropDownMenu) ---- */
+.SettingsMain .ButtonControl.Dropdown {
+  text-transform: none;
+  padding-right: 22px;
+}
+
+.SettingsMain .ButtonControl.Dropdown::after {
+  border-color: var(--so-text-secondary);
+  margin-left: 12px;
+}
+
+.SettingsMain .ButtonControl.Dropdown:not(.Disabled):active::after {
+  border-color: #23262e;
+}
+
+.SettingsMain .Dropdown.Popover {
+  background: #2b2d33;
+  border: 1px solid hsla(0, 0%, 100%, 0.1);
+  border-radius: 4px;
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.5);
+  overflow: hidden;
+}
+
+.SettingsMain .DropdownPopoverButton {
+  background-color: transparent;
+  color: var(--so-text-primary);
+  text-transform: none;
+  font-weight: 400;
+  padding: 14px 24px;
+  transition: background-color 110ms ease-out, color 110ms ease-out;
+}
+
+.SettingsMain .DropdownPopoverButton.Selected {
+  background-color: rgba(26, 159, 255, 0.22);
+  color: var(--so-text-bright);
+  font-weight: 500;
+}
+
+.SettingsMain .DropdownPopoverButton:hover {
+  background-color: var(--so-bg-card-hover);
+  color: var(--so-text-bright);
+}
+
+.SettingsMain .DropdownPopoverButton:active {
+  background-color: #ffffff;
+  color: #0e141b;
+}
+
+.SettingsMain .Dropdown.Popover .Separator {
+  border-top: 1px solid var(--so-separator);
+}
+
+/* ---- Radio Buttons (dead-centered digits compensating Motiva Sans baseline) ---- */
+.SettingsMain .SettingsItem.RadioButtons {
+  align-items: center;
+}
+
+.SettingsMain .SettingsItem.RadioButtons .RadioButtonsSet {
+  align-items: center;
+  gap: 12px;
+}
+
+.SettingsMain .SettingsItem.RadioButtons .RadioButton {
+  --size: 68px;
+  width: var(--size);
+  height: var(--size);
+  margin-left: 0;
+  background: var(--so-bg-control);
+  color: var(--so-text-primary);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transition: background-color 140ms ease-out, color 140ms ease-out;
+}
+
+.SettingsMain .SettingsItem.RadioButtons .RadioButton .Label {
+  margin: 0;
+  padding: 0;
+  flex-grow: 0;
+  line-height: 1;
+  font-size: 0.72rem;
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+  transform: translateY(2.5px);
+}
+
+.SettingsMain .SettingsItem.RadioButtons .RadioButton:hover {
+  background: var(--so-bg-control-hover);
+  color: var(--so-text-bright);
+  box-shadow: none;
+}
+
+.SettingsMain .SettingsItem.RadioButtons .RadioButton.Selected {
+  background: var(--so-accent);
+  color: var(--so-text-bright);
+}
+
+.SettingsMain .SettingsItem.RadioButtons .RadioButton.Selected .Label {
+  color: var(--so-text-bright);
+  font-weight: 600;
+}
+
+.SettingsMain .SettingsItem.ColorSwatches .ColorSwatch.Active {
+  outline-color: var(--so-accent);
+}
+
+/* ---- Text Inputs & Checkboxes ---- */
+.SettingsMain input[type=text],
+.SettingsMain textarea {
+  background-color: hsla(0, 0%, 100%, 0.1);
+  border: 1px solid transparent;
+  border-radius: 3px;
+  color: var(--so-text-bright);
+  padding: 12px 18px;
+}
+
+.SettingsMain input[type=text]:focus,
+.SettingsMain textarea:focus {
+  background-color: #ffffff;
+  color: #0e141b;
+  outline: none;
+}
+
+/* ---- Modals (SteamOS dialog styling with stacked #23262e cards and aligned columns) ---- */
+.SettingsMain .Modal {
+  --settings-right-column-width: 364px;
+  --settings-right-column-width-adjustment: 0px;
+  --settings-right-column-computed-width: calc(var(--settings-right-column-width) - var(--settings-right-column-width-adjustment));
+  background: var(--so-bg-content);
+  border: 1px solid hsla(0, 0%, 100%, 0.12);
+  border-radius: 6px;
+  box-shadow: 0 24px 64px rgba(0, 0, 0, 0.72);
+  max-height: calc(100% - 56px);
+}
+
+.SettingsMain .Modal.AppVideoModal {
+  min-width: 1120px;
+  max-width: 1180px;
+}
+
+.SettingsMain .Modal > .Subsection {
+  --settings-right-column-width-adjustment: 0px;
+  --settings-right-column-computed-width: calc(var(--settings-right-column-width) - var(--settings-right-column-width-adjustment));
+  border: none;
+  border-radius: 0;
+}
+
+.SettingsMain .Modal > .Subsection.Top,
+.SettingsMain .Modal > .Subsection.Bottom {
+  background: var(--so-bg-card);
+  padding: 22px 32px;
+}
+
+.SettingsMain .Modal > .Subsection.Top {
+  border-bottom: 1px solid var(--so-separator);
+}
+
+.SettingsMain .Modal > .Subsection.Top h1 {
+  font-size: 0.94rem;
+  font-weight: 700;
+  color: var(--so-text-bright);
+  margin-bottom: 16px;
+}
+
+.SettingsMain .Modal > .Subsection.Bottom {
+  border-top: 1px solid var(--so-separator);
+  padding: 18px 32px;
+}
+
+.SettingsMain .Modal > .Subsection.Top .SettingsItem,
+.SettingsMain .Modal > .Subsection.Bottom .SettingsItem {
+  filter: none;
+  background: transparent;
+  padding: 0;
+  margin: 0;
+}
+
+.SettingsMain .Modal > .Subsection.Bottom .ButtonRow > .ButtonControl {
+  width: auto;
+  min-width: 240px;
+  flex-grow: 0;
+  padding: 14px 32px;
+}
+
+.SettingsMain .Modal > .Subsection.Body {
+  background: var(--so-bg-content);
+  padding: 20px 28px;
+  min-height: 0;
+  overflow-y: auto;
+}
+
+/* Prevent flexbox from crushing tall cards (sliders, expanded toggles) down to min-height */
+.SettingsMain .Modal > .Subsection.Body > .SettingsItem,
+.SettingsMain .Modal > .Subsection.Body > .SettingsItem > .SettingsItem {
+  flex-shrink: 0;
+}
+
+/* Modal body wrapper SettingsItems (e.g. Refresh Rate Override) stay transparent */
+.SettingsMain .Modal > .Subsection.Body > .SettingsItem:has(> .SettingsItem):not(:has(> .Label)) {
+  display: block;
+  background: transparent;
+  padding: 0;
+  margin-bottom: var(--settings-control-spacing);
+}
+
+/* Modal body rows match SteamOS #23262e card stack with uniform 88px height across toggles/dropdowns/segmented */
+.SettingsMain .Modal > .Subsection.Body > .SettingsItem:not(.Label):not(:has(> .SettingsItem):not(:has(> .Label))):has(.ButtonControl, .SegmentedControlGroup, .SliderControl, .RadioButtonsSet, .ColorSwatchGroup, .Subsection, .SettingsItemValueLabel, input, textarea),
+.SettingsMain .Modal > .Subsection.Body > .SettingsItem:has(> .SettingsItem):not(:has(> .Label)) > .SettingsItem:not(.Label):has(.ButtonControl, .SegmentedControlGroup, .SliderControl, .RadioButtonsSet, .ColorSwatchGroup, .Subsection, .SettingsItemValueLabel, input, textarea) {
+  background: var(--so-bg-card);
+  border-radius: var(--settings-control-inner-border-radius);
+  padding: 16px 24px;
+  min-height: 88px;
+  box-sizing: border-box;
+  align-items: center;
+  margin-bottom: var(--settings-control-spacing);
+  transition: background-color 140ms ease-out;
+}
+
+.SettingsMain .Modal > .Subsection.Body > .SettingsItem:not(.Label):not(:has(> .SettingsItem):not(:has(> .Label))):not(:has(.Subsection)):has(.ButtonControl, .SegmentedControlGroup, .SliderControl, .RadioButtonsSet, .ColorSwatchGroup, input, textarea):hover,
+.SettingsMain .Modal > .Subsection.Body > .SettingsItem:has(> .SettingsItem):not(:has(> .Label)) > .SettingsItem:not(.Label):not(:has(.Subsection)):has(.ButtonControl, .SegmentedControlGroup, .SliderControl, .RadioButtonsSet, .ColorSwatchGroup, input, textarea):hover {
+  background: #2c313b;
+}
+
+/* Ensure nested SettingsDropdown inside a labeled Modal row (e.g. Override World Scale) sits cleanly in col 2 */
+.SettingsMain .Modal > .Subsection.Body > .SettingsItem:has(> .Label) > .SettingsItem:not(.Slider) {
+  display: block !important;
+  background: transparent !important;
+  min-height: 0 !important;
+  padding: 0 !important;
+  margin: 0 !important;
+  width: var(--settings-right-column-computed-width);
+}
+
+/* App selector dropdown in modal header spans full width */
+.SettingsMain .Modal > .Subsection.Top .SubsectionStem,
+.SettingsMain .Modal > .Subsection.Top .ButtonControl {
+  width: 100%;
+}
+
+/* Hide redundant external FPS / FOV % text once mirrored inside the white slider handle pill */
+.SettingsMain .SettingsItem[data-vr-fps-pill="1"] > .Label > div:first-child > span:nth-child(2) {
+  display: none;
+}
+
+.SettingsMain .SettingsItem[data-vr-pct-pill="hide-stem"] > .SubsectionStem.Label.Resolution {
+  display: none;
+}
+
+.SettingsMain .SettingsItem[data-vr-pct-pill="hide-pct"] > .SubsectionStem.Label.Resolution .Percentage {
+  display: none;
+}
+
+.SettingsMain .SettingsItem[data-vr-fps-pill="1"] > .Label > div:nth-child(2),
+.SettingsMain .Modal.AppVideoModal .Subsection.Body .SettingsItem > .Label > div:nth-child(2) {
+  color: var(--so-text-secondary);
+  font-size: 0.58rem;
+  margin-top: 4px;
+}
+
+.SettingsMain .Modal > .Subsection.Body .SubsectionStem .ButtonControl {
+  width: var(--settings-right-column-computed-width);
+}
+
+.SettingsMain .Modal .ModalPlaceholder {
+  text-transform: none;
+  color: var(--so-text-muted);
+  opacity: 1;
+}
+
+/* ---- Restart Required Banner ---- */
+.SettingsMain .SettingsRestartRequiredBanner {
+  background: var(--so-bg-card);
+  border-bottom: 1px solid var(--so-separator);
+  padding: 14px 28px;
+  align-items: center;
+}
+
+.SettingsMain.Overlay .SettingsRestartRequiredBanner {
+  border-radius: var(--settings-border-radius) var(--settings-border-radius) 0 0;
+}
+
+.SettingsMain .SettingsRestartRequiredBanner .Label {
+  color: var(--so-text-bright);
+  font-weight: 400;
+}
+
+.SettingsMain .SettingsRestartRequiredBanner .ButtonControl {
+  background-color: var(--so-accent);
+  color: var(--so-text-bright);
+  font-weight: 500;
+  animation: none;
+}
+
+.SettingsMain .SettingsRestartRequiredBanner .ButtonControl:hover {
+  background-color: var(--so-accent-hover);
+}
+
+/* SteamOS uses a 1280 x 720 layout. The Frame's VR settings panel is
+ * 1858 x 1046, so one logical pixel is about 1.452 overlay pixels. */
+.SettingsMain.Overlay .SettingsMainPanel[data-vr-navigation] {
+  --fp-header-height: 58px;
+  --fp-footer-height: 60.5px;
+}
+
+/* Let both columns scroll under the navigation bars, with enough space to reveal
+ * the first and last controls fully at their respective scroll limits. */
+.SettingsMain.Overlay [data-vr-navigation] .SettingsSidebar,
+.SettingsMain.Overlay [data-vr-navigation] .SettingsPageContainer {
+  border-radius: 0;
+  scroll-padding-block: var(--fp-header-height) var(--fp-footer-height);
+}
+.SettingsMain.Overlay [data-vr-navigation] .SettingsSidebar {
+  overflow-y: auto;
+  padding-top: calc(24px + var(--fp-header-height));
+  padding-bottom: calc(20px + var(--fp-footer-height));
+}
+.SettingsMain.Overlay [data-vr-navigation] .SettingsPageContainer {
+  padding-top: calc(34px + var(--fp-header-height));
+  padding-bottom: calc(48px + var(--fp-footer-height));
+}
+.SettingsMain.Overlay [data-vr-navigation] .SettingsSidebar .Bottom {
+  flex-shrink: 0;
+}
+.SettingsMain .FreshPaintHeader,
+.SettingsMain .FreshPaintFooter {
+  position: relative;
+  /* SteamVR's scroll panel has raised descendants above the normal UI. */
+  z-index: 10000;
+  display: flex;
+  box-sizing: border-box;
+  align-items: center;
+  color: var(--so-text-muted);
+  font-family: "Motiva Sans", Helvetica, sans-serif;
+}
+/* Opaque center colors sampled from SteamOS System settings. */
+.SettingsMain .FreshPaintHeader {
+  background: #0d0e11;
+  order: -1;
+  flex: 0 0 var(--fp-header-height);
+  margin-bottom: calc(-1 * var(--fp-header-height));
+  font-size: 23.23px;
+  line-height: 29px;
+}
+.SettingsMain .FreshPaintNavButton {
+  position: relative;
+  display: flex;
+  box-sizing: border-box;
+  align-items: center;
+  height: 100%;
+  padding: 3px 0 0; /* Motiva Sans baseline in vrwebhelper */
+  border: none;
+  border-radius: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.SettingsMain .FreshPaintNavButton[hidden] { display: none; }
+.SettingsMain .FreshPaintNavButton:is(:hover, :focus-visible, :active) {
+  color: white;
+  background: transparent;
+  outline: none;
+}
+.SettingsMain .FreshPaintNavButton::before {
+  content: "";
+  position: absolute;
+  top: 50%;
+  transform: translateY(-50%);
+  background: currentColor;
+}
+.SettingsMain .FreshPaint-back {
+  padding-left: 75.5px;
+  padding-right: 29px;
+  min-width: 156.6px;
+}
+.SettingsMain .FreshPaint-back::before {
+  left: 31.5px;
+  width: 30.5px;
+  height: 30.5px;
+  clip-path: polygon(0 50%,36% 13%,48% 25%,30% 42%,100% 42%,100% 58%,30% 58%,48% 75%,36% 87%);
+}
+.SettingsMain .FreshPaint-back::after {
+  content: "";
+  position: absolute;
+  right: 0;
+  top: 10%;
+  height: 80%;
+  width: 1.45px;
+  background: var(--so-bg-card);
+}
+.SettingsMain .FreshPaint-search {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  padding: 5px 0 0 61px;
+  font-style: italic;
+}
+.SettingsMain .FreshPaint-search::before {
+  left: 23.5px;
+  width: 23px;
+  height: 23px;
+  -webkit-mask: center / contain no-repeat url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' stroke='black' stroke-width='3.5' fill='none'%3E%3Ccircle cx='10' cy='10' r='8'/%3E%3Cpath d='M16 16l5.8 5.8'/%3E%3C/svg%3E");
+  mask: center / contain no-repeat url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' stroke='black' stroke-width='3.5' fill='none'%3E%3Ccircle cx='10' cy='10' r='8'/%3E%3Cpath d='M16 16l5.8 5.8'/%3E%3C/svg%3E");
+}
+.SettingsMain .FreshPaintFooter {
+  background: #111317;
+  order: 1;
+  flex: 0 0 var(--fp-footer-height);
+  margin-top: calc(-1 * var(--fp-footer-height));
+  justify-content: flex-end;
+  padding: 0 32px;
+  color: white;
+  font-size: 17.42px;
+  font-weight: 700;
+  letter-spacing: 0.73px;
+  line-height: 32px;
+  text-transform: uppercase;
+}
+.SettingsMain .FreshPaintFooter > :is(span, button) {
+  display: flex;
+  align-items: center;
+  box-sizing: border-box;
+  height: 51px;
+  padding: 3px 11.6px 0;
+  gap: 11.6px;
+  border: none;
+  border-radius: 8.7px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  letter-spacing: inherit;
+  text-transform: inherit;
+  transition: background-color 50ms ease-out;
+}
+.SettingsMain .FreshPaintFooter > button {
+  cursor: pointer;
+}
+.SettingsMain .FreshPaintFooter > button:is(:hover, :focus-visible, :active) {
+  background-color: rgba(255, 255, 255, 0.1);
+  outline: none;
+  transition: background-color 150ms ease-in;
+}
+.SettingsMain .FreshPaintFooter > :is(span, button)::before {
+  content: attr(data-vr-button);
+  display: grid;
+  place-items: center;
+  width: 31.5px;
+  height: 31.5px;
+  margin: -3px 2.4px 0;
+  border-radius: 50%;
+  background: white;
+  color: #0e141b;
+  font-size: 20px;
+  letter-spacing: normal;
+}
+.SettingsMain [data-vr-navigation]:has(.Modal) > :is(.FreshPaintHeader, .FreshPaintFooter) {
+  visibility: hidden;
+}

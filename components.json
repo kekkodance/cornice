@@ -51,6 +51,13 @@
       "artifact": "libcornice_arcturus_ui.so",
       "restart": "arcturus",
       "scope": "user"
+    },
+    "fresh-paint": {
+      "name": "Fresh Paint",
+      "version": "0.1.0",
+      "artifact": "libcornice_fresh_paint.so",
+      "restart": "steamvr",
+      "scope": "user"
     }
   }
 }

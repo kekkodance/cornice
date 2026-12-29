@@ -5,7 +5,7 @@
 #   curl -fsSL https://raw.githubusercontent.com/kekkodance/cornice/main/install.sh | sh
 #   sh install.sh [--enable mod[,mod...]] [--no-restart]
 #
-# Installs Cornice (Settings -> Cornice UI, notifications, cornice CLI, and all 6
+# Installs Cornice (Settings -> Cornice UI, notifications, cornice CLI, and all 7
 # modules). New modules start OFF by default unless passed to --enable; any
 # previously installed standalone frame-rechargeables, frame-SLO, frame-fixDACsleep,
 # or frame-passtrue copies are cleanly migrated and enabled automatically.
@@ -37,9 +37,10 @@ append_enable_mod() {
             fixdacsleep|frame-fixdacsleep|fix-dac-sleep) mod="fixdacsleep" ;;
             cheapdac|cheap-dac|i-have-a-cheap-dac) mod="cheapdac" ;;
             arcturus-tweaks|arcturustweaks|arcturus_tweaks|arcturus) mod="arcturus-tweaks" ;;
+            fresh-paint|freshpaint|fresh_paint|vrsettings|vr-settings) mod="fresh-paint" ;;
             *)
                 set +f
-                echo "Unknown module for --enable: '$raw' (expected rechargeables, passtrue, slo, fixdacsleep, cheapdac, arcturus-tweaks)" >&2
+                echo "Unknown module for --enable: '$raw' (expected rechargeables, passtrue, slo, fixdacsleep, cheapdac, arcturus-tweaks, fresh-paint)" >&2
                 exit 1
                 ;;
         esac
@@ -464,7 +465,7 @@ resolve_latest_version() {
 
 # Stage all artifacts (either from local checkout or signed GitHub Release)
 STAGE="$TMP_DIR/stage"
-mkdir -p "$STAGE/slo" "$STAGE/cheapdac" "$STAGE/arcturus-tweaks"
+mkdir -p "$STAGE/slo" "$STAGE/cheapdac" "$STAGE/arcturus-tweaks" "$STAGE/fresh-paint"
 
 LOCAL_MODE=0
 if [ "${0##*/}" = install.sh ] && [ -n "$SCRIPT_DIR" ] && [ -f "$SCRIPT_DIR/components.json" ] && [ -d "$SCRIPT_DIR/modules" ]; then
@@ -536,7 +537,24 @@ if [ "${0##*/}" = install.sh ] && [ -n "$SCRIPT_DIR" ] && [ -f "$SCRIPT_DIR/comp
         die "Missing dist/libcornice_arcturus_ui.so and gcc is unavailable."
     fi
 
-    # 6) SLO & Cheap DAC scripts + maintenance scripts
+    # 6) libcornice_fresh_paint.so
+    if [ -f "$SCRIPT_DIR/dist/libcornice_fresh_paint.so" ]; then
+        cp -- "$SCRIPT_DIR/dist/libcornice_fresh_paint.so" "$STAGE/fresh-paint/libcornice_fresh_paint.so"
+    elif command -v gcc >/dev/null 2>&1 && command -v python3 >/dev/null 2>&1; then
+        log "Compiling libcornice_fresh_paint.so locally..."
+        mkdir -p "$TMP_DIR/fresh-paint-gen"
+        python3 "$SCRIPT_DIR/modules/fresh-paint/embed_assets.py" "$TMP_DIR/fresh-paint-gen/embedded_assets.h"
+        gcc -std=gnu11 -Os -flto -Wall -Wextra -Werror -fPIC -fvisibility=hidden -ffunction-sections -fdata-sections \
+            "-I$TMP_DIR/fresh-paint-gen" "-I$SCRIPT_DIR/modules/fresh-paint" \
+            -shared "-Wl,--version-script=$SCRIPT_DIR/modules/fresh-paint/fresh_paint.map" \
+            -Wl,--as-needed -Wl,--gc-sections -Wl,-O1 -Wl,-z,max-page-size=4096 -Wl,--strip-all \
+            -o "$STAGE/fresh-paint/libcornice_fresh_paint.so" \
+            "$SCRIPT_DIR/modules/fresh-paint/fresh_paint_hook.c" -ldl -lpthread
+    else
+        die "Missing dist/libcornice_fresh_paint.so and gcc/python3 is unavailable."
+    fi
+
+    # 7) SLO & Cheap DAC scripts + maintenance scripts
     cp -- "$SCRIPT_DIR/modules/slo/frame-slo.sh" "$STAGE/slo/"
     cp -- "$SCRIPT_DIR/modules/slo/frame-slo-resume.sh" "$STAGE/slo/"
     cp -- "$SCRIPT_DIR/modules/slo/systemd/cornice-slo.service" "$STAGE/slo/"
@@ -665,10 +683,13 @@ else
             VERSION="$CORE_TAG"
             log "Downloading Cornice (${CORE_TAG}) and latest signed modules from ${REPO}..."
 
-            for cid in core rechargeables passtrue slo fixdacsleep cheapdac arcturus-tweaks; do
+            for cid in core rechargeables passtrue slo fixdacsleep cheapdac arcturus-tweaks fresh-paint; do
                 c_tag="$(read_comp_json_field "$TMP_DIR/catalog.json" "$cid" tag)"
                 c_art="$(read_comp_json_field "$TMP_DIR/catalog.json" "$cid" artifact)"
                 c_sha="$(read_comp_json_field "$TMP_DIR/catalog.json" "$cid" sha256)"
+                if [ -z "$c_tag" ] && [ "$cid" = "fresh-paint" ]; then
+                    continue
+                fi
                 [ -n "$c_tag" ] && [ -n "$c_art" ] && [ -n "$c_sha" ] || \
                     die "Signed catalog incomplete for component '${cid}'."
                 verify_tag_sums "$c_tag"
@@ -697,6 +718,9 @@ else
         if awk '$2=="libcornice_arcturus_ui.so" || $2=="*libcornice_arcturus_ui.so" { f=1 } END { exit !f }' "$TMP_DIR/tags/${VERSION}/SHA256SUMS.txt"; then
             download_verified_asset "$VERSION" "libcornice_arcturus_ui.so"
         fi
+        if awk '$2=="libcornice_fresh_paint.so" || $2=="*libcornice_fresh_paint.so" { f=1 } END { exit !f }' "$TMP_DIR/tags/${VERSION}/SHA256SUMS.txt"; then
+            download_verified_asset "$VERSION" "libcornice_fresh_paint.so"
+        fi
         cp -- "$TMP_DIR/manifest.json" "$STAGE/manifest.json"
     fi
 
@@ -710,6 +734,9 @@ else
     tar -xzf "$TMP_DIR/cornice-slo.tar.gz" -C "$STAGE/slo"
     if [ -f "$TMP_DIR/libcornice_arcturus_ui.so" ]; then
         cp -- "$TMP_DIR/libcornice_arcturus_ui.so" "$STAGE/arcturus-tweaks/libcornice_arcturus_ui.so"
+    fi
+    if [ -f "$TMP_DIR/libcornice_fresh_paint.so" ]; then
+        cp -- "$TMP_DIR/libcornice_fresh_paint.so" "$STAGE/fresh-paint/libcornice_fresh_paint.so"
     fi
 fi
 
@@ -742,8 +769,9 @@ if [ -f "$STAGE/manifest.json" ]; then
     V_FIXDAC="$(read_manifest_field fixdacsleep version)"; V_FIXDAC="${V_FIXDAC:-0.1.0}"
     V_CHEAP="$(read_manifest_field cheapdac version)"; V_CHEAP="${V_CHEAP:-0.1.0}"
     V_ARCTURUS="$(read_manifest_field arcturus-tweaks version)"
+    V_FRESH_PAINT="$(read_manifest_field fresh-paint version)"
 else
-    V_CORE="0.1.0"; V_RECH="0.2.2"; V_PT="0.1.2"; V_PT_PC="0.1.2"; V_SLO="0.1.0"; V_FIXDAC="0.1.0"; V_CHEAP="0.1.0"; V_ARCTURUS="0.1.0"
+    V_CORE="0.1.0"; V_RECH="0.2.2"; V_PT="0.1.2"; V_PT_PC="0.1.2"; V_SLO="0.1.0"; V_FIXDAC="0.1.0"; V_CHEAP="0.1.0"; V_ARCTURUS="0.1.0"; V_FRESH_PAINT="0.1.0"
 fi
 
 ARCTURUS_JSON_ENTRY=""
@@ -753,13 +781,20 @@ if [ -f "$STAGE/arcturus-tweaks/libcornice_arcturus_ui.so" ]; then
     \"arcturus-tweaks\": {\"version\": \"${V_ARCTURUS}\", \"sha256\": \"$(sha_of "$STAGE/arcturus-tweaks/libcornice_arcturus_ui.so")\"}"
 fi
 
+FRESH_PAINT_JSON_ENTRY=""
+if [ -f "$STAGE/fresh-paint/libcornice_fresh_paint.so" ]; then
+    V_FRESH_PAINT="${V_FRESH_PAINT:-0.1.0}"
+    FRESH_PAINT_JSON_ENTRY=",
+    \"fresh-paint\": {\"version\": \"${V_FRESH_PAINT}\", \"sha256\": \"$(sha_of "$STAGE/fresh-paint/libcornice_fresh_paint.so")\"}"
+fi
+
 cat > "$STAGE/installed-user.json" <<EOF
 {
   "schema": 1,
   "components": {
     "rechargeables": {"version": "${V_RECH}", "sha256": "$(sha_of "$STAGE/libframe_rechargeables.so")"},
     "passtrue": {"version": "${V_PT}", "sha256": "$(sha_of "$STAGE/libVkLayer_frame_passtrue.so")", "pc_companion_version": "${V_PT_PC}"},
-    "cheapdac": {"version": "${V_CHEAP}", "sha256": "$(sha_of "$TMP_DIR/cornice-cheapdac.tar.gz")"}${ARCTURUS_JSON_ENTRY}
+    "cheapdac": {"version": "${V_CHEAP}", "sha256": "$(sha_of "$TMP_DIR/cornice-cheapdac.tar.gz")"}${ARCTURUS_JSON_ENTRY}${FRESH_PAINT_JSON_ENTRY}
   }
 }
 EOF
@@ -820,6 +855,10 @@ if [ -f "$STAGE/arcturus-tweaks/libcornice_arcturus_ui.so" ]; then
     rm -f -- "$USER_SHARE/modules/arcturus-tweaks/libcornice_arcturus_xr.so"
     atomic_install "$STAGE/arcturus-tweaks/libcornice_arcturus_ui.so" "$USER_SHARE/modules/arcturus-tweaks/libcornice_arcturus_ui.so" 0755
 fi
+if [ -f "$STAGE/fresh-paint/libcornice_fresh_paint.so" ]; then
+    mkdir -p "$USER_SHARE/modules/fresh-paint"
+    atomic_install "$STAGE/fresh-paint/libcornice_fresh_paint.so" "$USER_SHARE/modules/fresh-paint/libcornice_fresh_paint.so" 0755
+fi
 atomic_install "$STAGE/uninstall.sh" "$USER_SHARE/uninstall.sh" 0755
 atomic_install "$STAGE/status.sh" "$USER_SHARE/status.sh" 0755
 if [ ! -f "$USER_STATE/known-modules" ] && [ ! -f "$USER_STATE/installed.json" ]; then
@@ -827,6 +866,9 @@ if [ ! -f "$USER_STATE/known-modules" ] && [ ! -f "$USER_STATE/installed.json" ]
         printf 'rechargeables\npasstrue\nslo\nfixdacsleep\ncheapdac\n'
         if [ -f "$USER_SHARE/modules/arcturus-tweaks/libcornice_arcturus_ui.so" ]; then
             printf 'arcturus-tweaks\n'
+        fi
+        if [ -f "$USER_SHARE/modules/fresh-paint/libcornice_fresh_paint.so" ]; then
+            printf 'fresh-paint\n'
         fi
     } > "$TMP_DIR/known-modules"
     atomic_install "$TMP_DIR/known-modules" "$USER_STATE/known-modules" 0644
@@ -938,7 +980,7 @@ if [ -n "$ENABLE_MODS" ]; then
     for mod in $ENABLE_MODS; do
         "$CORNICE_EXEC" enable --no-restart "$mod"
         case "$mod" in
-            rechargeables|passtrue) STEAMVR_NEEDS_RESTART=1 ;;
+            rechargeables|passtrue|fresh-paint) STEAMVR_NEEDS_RESTART=1 ;;
             arcturus-tweaks)
                 ARCTURUS_NEEDS_RESTART=1
                 ;;

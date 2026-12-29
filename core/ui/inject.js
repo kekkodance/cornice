@@ -108,6 +108,14 @@
           liveCctK: null,
           version: "",
         },
+        "fresh-paint": {
+          installed: false,
+          enabled: false,
+          loadedInVrserver: false,
+          cssServed: 0,
+          jsServed: 0,
+          version: "",
+        },
       },
       update: {
         offer: null,
@@ -261,6 +269,7 @@
   function dispose() {
     if (disposed) return;
     disposed = true;
+    syncFreshPaint({});
     if (installRetryTimer !== null) {
       clearTimeout(installRetryTimer);
       installRetryTimer = null;
@@ -1152,6 +1161,32 @@
       );
     }
 
+    if (modId === "fresh-paint") {
+      return ReactMod.createElement(
+        "svg",
+        { xmlns: "http://www.w3.org/2000/svg", viewBox: "44 44 424 424", fill: "none", style: svgStyle },
+        ReactMod.createElement(
+          "g",
+          { transform: "translate(51.2, 51.2) scale(0.4)" },
+          ReactMod.createElement("path", { d: FRAME_HMD_PATH, fill: "#FFFFFF" })
+        ),
+        ReactMod.createElement("path", {
+          d: "M158 106 H226 V126 C226 138 208 138 208 126 V118 C208 111 190 111 190 118 V152 C190 165 170 165 170 152 V118 C170 111 158 111 158 118 Z",
+          fill: "#1A9FFF",
+        }),
+        ReactMod.createElement("rect", { x: "134", y: "48", width: "204", height: "66", rx: "20", fill: "#1A9FFF" }),
+        ReactMod.createElement("rect", { x: "154", y: "61", width: "136", height: "11", rx: "5.5", fill: "#6AC4FF" }),
+        ReactMod.createElement("path", {
+          d: "M338 81 H362 C372 81 378 87 378 97 V126 C378 136 372 142 362 142 H270 C260 142 256 146 256 156 V166",
+          stroke: "#FFFFFF",
+          strokeWidth: "14",
+          strokeLinecap: "round",
+          strokeLinejoin: "round",
+        }),
+        ReactMod.createElement("rect", { x: "240", y: "160", width: "32", height: "58", rx: "12", fill: "#FFFFFF" })
+      );
+    }
+
     if (modId === "rechargeables") {
       return ReactMod.createElement(
         "svg",
@@ -1366,6 +1401,85 @@
       }
     }
     return !!(ConfirmModalComp && ShowModalFn);
+  }
+
+  // The VR settings panel lives in vrwebhelper, outside Steam's main window.
+  // Exchange only labels and the two fixed navigation intents via OpenVR.
+  function connectFreshPaint() {
+    const vr = window.SteamClient?.OpenVR;
+    const paths = vr?.PathProperties;
+    const overlay = vr?.VROverlay;
+    if (!paths?.RegisterForPathPropertyChange || !overlay?.SwitchToDashboardOverlay) return null;
+    const base = "/cornice/fresh_paint/";
+    let closed = false, lastRequest = "", searchTimer = null;
+    const getSearch = () => window.SteamUIStore?.WindowStore?.VRGamepadUIMainWindowInstance
+      ?.BrowserWindow?.document?.querySelector("#header input[type=search]");
+    function inVRSettings() {
+      const frame = window.vrFrameStore?.activeFrame;
+      return !closed && frame?.isVisible && frame.actionDefinitions?.some(
+        action => action.active && action.icon?.enum === 21
+      );
+    }
+    function focusSearch(attempt) {
+      if (closed) return;
+      const input = getSearch();
+      if (!inVRSettings() && input && input.isConnected && input.getBoundingClientRect().width) {
+        input.focus();
+        input.click();
+      } else if (attempt < 12) {
+        searchTimer = setTimeout(() => focusSearch(attempt + 1), 50);
+      }
+    }
+    function localize(key) {
+      try {
+        const value = window.LocalizationManager?.LocalizeString?.(key);
+        if (typeof value === "string" && value && value !== key) return value;
+      } catch (_) {}
+      return "";
+    }
+    function publish() {
+      const input = getSearch();
+      const labels = {
+        search: input?.placeholder || localize("#SearchPlaceholder") || "",
+        back: localize("#ActionButtonLabelBack") || localize("#Button_Back") || "Back",
+        select: localize("#ActionButtonLabelSelect") || "Select",
+      };
+      paths.SetStringPathProperty(base + "labels", JSON.stringify(labels));
+    }
+    const sub = paths.RegisterForPathPropertyChange(base + "request", async () => {
+      try {
+        const value = await paths.GetStringPathProperty(base + "request");
+        if (closed || !value || value === lastRequest) return;
+        lastRequest = value;
+        const match = /^(ready|back|search):(\d{13})$/.exec(value);
+        if (!match || Math.abs(Date.now() - Number(match[2])) > 2000) return;
+        if (match[1] === "ready") { publish(); return; }
+        if (!inVRSettings()) return;
+        overlay.SwitchToDashboardOverlay("valve.steam.gamepadui.main");
+        clearTimeout(searchTimer);
+        if (match[1] === "search") searchTimer = setTimeout(() => focusSearch(0), 80);
+      } catch (e) { console.warn(LOG, "VR Settings navigation unavailable", e); }
+    });
+    publish();
+    return () => {
+      closed = true;
+      clearTimeout(searchTimer);
+      sub?.unregister?.();
+      paths.SetStringPathProperty(base + "labels", "");
+    };
+  }
+
+  let disconnectFreshPaint = null;
+  function syncFreshPaint(state) {
+    try {
+      if (state.modules?.["fresh-paint"]?.loadedInVrserver) {
+        if (!disconnectFreshPaint) disconnectFreshPaint = connectFreshPaint();
+      } else if (disconnectFreshPaint) {
+        const disconnect = disconnectFreshPaint;
+        disconnectFreshPaint = null;
+        disconnect();
+      }
+    } catch (e) { console.warn(LOG, "Could not sync Fresh Paint navigation", e); }
   }
 
   function getModalOwnerWindow(ev) {
@@ -2138,6 +2252,10 @@
       title: "Arcturus Tweaks",
       description: "White balance controls, VR notification sizing, and live LED preview for Arcturus Camera Control.",
     },
+    "fresh-paint": {
+      title: "Fresh Paint",
+      description: "Restyles SteamVR's legacy VR Settings overlay to match native SteamOS Settings.",
+    },
   };
 
   function openNewModulesModal(ids, ev, preview = false) {
@@ -2225,6 +2343,7 @@
   window.__corniceUpdateState = function (nextState) {
     if (disposed || !nextState || typeof nextState !== "object") return;
     window.__corniceState = nextState;
+    syncFreshPaint(nextState);
     for (const fn of window.__corniceStateListeners) {
       try {
         fn(nextState);
@@ -2468,6 +2587,7 @@
     const cheap = mods.cheapdac || {};
     const arcturus = mods["arcturus-tweaks"] || {};
     const arcturusActive = !!arcturus.loadedInCc;
+    const freshPaint = mods["fresh-paint"] || {};
     const upd = state.update || {};
     const offer = upd.offer || null;
     const updStatus = upd.status || null;
@@ -2506,6 +2626,12 @@
         id: "arcturus-tweaks", title: "Arcturus Tweaks", mod: arcturus,
         description: "White balance controls, notification size, and live Holiday Mode LED preview.",
         active: arcturusActive,
+      },
+      {
+        id: "fresh-paint", title: "Fresh Paint", mod: freshPaint,
+        description: "Restyle legacy VR Settings to match native SteamOS Settings.",
+        pending: !!freshPaint.enabled !== !!freshPaint.loadedInVrserver,
+        active: !!freshPaint.loadedInVrserver,
       },
     ];
 
@@ -2773,6 +2899,19 @@
             wbMode === "auto" && wbKelvin === 4500));
         }
         extras.push(renderSection(Section, "Camera Control features", featureRows));
+      } else if (id === "fresh-paint") {
+        rows.push(renderStatusField("SteamVR server hook",
+          "Preloaded into vrserver to style VR Settings.",
+          freshPaint.loadedInVrserver ? "Loaded"
+            : freshPaint.enabled ? "Waiting for SteamVR restart" : "Not loaded"));
+        if (freshPaint.loadedInVrserver) {
+          rows.push(renderStatusField("Assets injected",
+            "Theme CSS / DOM tagger requests served",
+            (freshPaint.cssServed || 0) + " / " + (freshPaint.jsServed || 0)));
+          rows.push(renderStatusField("Scope",
+            "Non-settings overlays stay untouched.",
+            "VR Settings"));
+        }
       }
       return [renderSection(Section, title, rows), ...extras];
     }

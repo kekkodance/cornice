@@ -473,13 +473,14 @@ pub fn default_bundled_versions() -> InstalledMap {
     map
 }
 
-pub const ALL_MODULE_IDS: [&str; 6] = [
+pub const ALL_MODULE_IDS: [&str; 7] = [
     "rechargeables",
     "passtrue",
     "slo",
     "fixdacsleep",
     "cheapdac",
     "arcturus-tweaks",
+    "fresh-paint",
 ];
 
 pub fn module_artifact_path(id: &str) -> Option<PathBuf> {
@@ -491,6 +492,9 @@ pub fn module_artifact_path(id: &str) -> Option<PathBuf> {
         "cheapdac" => Some(user_share_dir().join("modules/cheapdac/usb-dac-keepalive.sh")),
         "arcturus-tweaks" => {
             Some(user_share_dir().join("modules/arcturus-tweaks/libcornice_arcturus_ui.so"))
+        }
+        "fresh-paint" => {
+            Some(user_share_dir().join("modules/fresh-paint/libcornice_fresh_paint.so"))
         }
         "slo" => Some(PathBuf::from("/var/lib/cornice/modules/slo/frame-slo.sh")),
         "fixdacsleep" => Some(PathBuf::from(
@@ -619,7 +623,7 @@ pub fn merged_installed_versions() -> InstalledMap {
         // changes only the system ledger, so that copy must never shadow it.
         if matches!(
             k.as_str(),
-            "rechargeables" | "passtrue" | "cheapdac" | "arcturus-tweaks"
+            "rechargeables" | "passtrue" | "cheapdac" | "arcturus-tweaks" | "fresh-paint"
         ) {
             map.insert(k, v);
         }
@@ -809,6 +813,29 @@ impl ArcturusTweaksStatus {
 }
 
 #[derive(Debug, Clone, Default)]
+pub struct FreshPaintStatus {
+    pub installed: bool,
+    pub enabled: bool,
+    pub loaded_in_vrserver: bool,
+    pub css_served: u64,
+    pub js_served: u64,
+    pub version: String,
+}
+
+impl FreshPaintStatus {
+    pub fn to_json(&self) -> Json {
+        obj(vec![
+            ("installed", Json::Bool(self.installed)),
+            ("enabled", Json::Bool(self.enabled)),
+            ("loadedInVrserver", Json::Bool(self.loaded_in_vrserver)),
+            ("cssServed", Json::Uint(self.css_served)),
+            ("jsServed", Json::Uint(self.js_served)),
+            ("version", jstr(&self.version)),
+        ])
+    }
+}
+
+#[derive(Debug, Clone, Default)]
 pub struct SloStatus {
     pub installed: bool,
     pub enabled: bool,
@@ -984,6 +1011,7 @@ mod tests {
         assert!(map.contains_key("fixdacsleep"));
         assert!(map.contains_key("cheapdac"));
         assert!(map.contains_key("arcturus-tweaks"));
+        assert!(map.contains_key("fresh-paint"));
     }
 
     #[test]

@@ -6,7 +6,7 @@
 //!   cornice update [TAG]        Check for and install signed component updates from the terminal
 //!   cornice enable MOD [...]    Enable one or more modules from the terminal
 //!   cornice disable MOD [...]   Disable one or more modules from the terminal
-//!   cornice status              Show status across all 6 modules
+//!   cornice status              Show status across all 7 modules
 //!   cornice update-worker TAG   Apply a signed per-component delta update under flock (user)
 //!   cornice gen-tone PATH       Generate the 10-second 21 kHz -48 dBFS stereo PCM tone file
 //!   cornice version             Print installed Cornice version
@@ -37,9 +37,10 @@ use crate::updater::{
 use crate::user_mods::{
     dismiss_passtrue_pc_host, generate_ultrasonic_tone, normalize_arcturus_wb_mode,
     read_arcturus_tweaks_config, read_arcturus_tweaks_status, read_cheapdac_status, read_chemistry,
-    read_passtrue_status, read_rechargeables_status, restart_steamvr, round_arcturus_kelvin,
-    round_arcturus_notif_pct, set_arcturus_tweaks_enabled, set_cheapdac_enabled,
-    set_passtrue_enabled, set_rechargeables_enabled, write_arcturus_tweaks_config, write_chemistry,
+    read_fresh_paint_status, read_passtrue_status, read_rechargeables_status, restart_steamvr,
+    round_arcturus_kelvin, round_arcturus_notif_pct, set_arcturus_tweaks_enabled,
+    set_cheapdac_enabled, set_fresh_paint_enabled, set_passtrue_enabled, set_rechargeables_enabled,
+    write_arcturus_tweaks_config, write_chemistry,
 };
 use std::env;
 use std::io::{self, Write};
@@ -216,6 +217,7 @@ impl SteamContext {
         let pt = read_passtrue_status();
         let cheap = read_cheapdac_status();
         let arcturus = read_arcturus_tweaks_status();
+        let fp = read_fresh_paint_status();
         let mut root = query_root_snapshot();
         let pending_slo = SLO.pending();
         let pending_fix = FIX_DAC.pending();
@@ -226,11 +228,13 @@ impl SteamContext {
         if self.pending_steamvr_restart
             && (rech.enabled == rech.loaded_in_vrserver)
             && (pt.enabled == pt.loaded_in_vrcompositor)
+            && (fp.enabled == fp.loaded_in_vrserver)
         {
             self.pending_steamvr_restart = false;
         }
-        let steamvr_mismatch =
-            (rech.enabled != rech.loaded_in_vrserver) || (pt.enabled != pt.loaded_in_vrcompositor);
+        let steamvr_mismatch = (rech.enabled != rech.loaded_in_vrserver)
+            || (pt.enabled != pt.loaded_in_vrcompositor)
+            || (fp.enabled != fp.loaded_in_vrserver);
         let pending_slo_needs_reboot = pending_slo.is_some_and(|want| {
             if want {
                 root.slo.rx_reorder_runtime != "0,0,0,0"
@@ -259,6 +263,9 @@ impl SteamContext {
         if arcturus.enabled {
             enabled_modules.insert("arcturus-tweaks".to_string());
         }
+        if fp.enabled {
+            enabled_modules.insert("fresh-paint".to_string());
+        }
         if root.slo.enabled {
             enabled_modules.insert("slo".to_string());
         }
@@ -278,6 +285,9 @@ impl SteamContext {
         }
         if arcturus.installed {
             installed_modules.insert("arcturus-tweaks".to_string());
+        }
+        if fp.installed {
+            installed_modules.insert("fresh-paint".to_string());
         }
         if root.slo.installed {
             installed_modules.insert("slo".to_string());
@@ -387,6 +397,7 @@ impl SteamContext {
                     ("fixdacsleep", root.fixdacsleep.to_json()),
                     ("cheapdac", cheap.to_json()),
                     ("arcturus-tweaks", arcturus.to_json()),
+                    ("fresh-paint", fp.to_json()),
                 ]),
             ),
             ("update", update_json),
@@ -460,6 +471,14 @@ impl SteamContext {
             "set_arcturus-tweaks_enabled" => {
                 let enabled = req.get("enabled").and_then(Json::as_bool).unwrap_or(false);
                 set_arcturus_tweaks_enabled(enabled, true)
+            }
+            "set_fresh-paint_enabled" => {
+                let enabled = req.get("enabled").and_then(Json::as_bool).unwrap_or(false);
+                let r = set_fresh_paint_enabled(enabled);
+                if r.is_ok() {
+                    self.pending_steamvr_restart = true;
+                }
+                r
             }
             "set_arcturus_tweaks_config" => {
                 let mut cfg: ArcturusTweaksConfig = read_arcturus_tweaks_config();
@@ -940,6 +959,9 @@ fn normalize_module_name(raw: &str) -> Option<&'static str> {
         "fixdacsleep" | "frame-fixdacsleep" | "fix-dac-sleep" => Some("fixdacsleep"),
         "cheapdac" | "cheap-dac" | "i-have-a-cheap-dac" => Some("cheapdac"),
         "arcturus-tweaks" | "arcturustweaks" | "arcturus" => Some("arcturus-tweaks"),
+        "fresh-paint" | "freshpaint" | "fresh_paint" | "vrsettings" | "vr-settings" => {
+            Some("fresh-paint")
+        }
         _ => None,
     }
 }
@@ -986,7 +1008,7 @@ fn run_cli_toggle(enable: bool, raw_args: &[String]) -> Result<(), String> {
             }
             let Some(canonical) = normalize_module_name(trimmed) else {
                 return Err(format!(
-                    "Unknown module '{trimmed}'. Valid modules: rechargeables, passtrue, slo, fixdacsleep, cheapdac, arcturus-tweaks."
+                    "Unknown module '{trimmed}'. Valid modules: rechargeables, passtrue, slo, fixdacsleep, cheapdac, arcturus-tweaks, fresh-paint."
                 ));
             };
             if !mods.contains(&canonical) {
@@ -998,7 +1020,7 @@ fn run_cli_toggle(enable: bool, raw_args: &[String]) -> Result<(), String> {
     if mods.is_empty() {
         let verb = if enable { "enable" } else { "disable" };
         return Err(format!(
-            "Usage: cornice {verb} [--no-restart] <rechargeables|passtrue|slo|fixdacsleep|cheapdac|arcturus-tweaks> [...]"
+            "Usage: cornice {verb} [--no-restart] <rechargeables|passtrue|slo|fixdacsleep|cheapdac|arcturus-tweaks|fresh-paint> [...]"
         ));
     }
 
@@ -1023,6 +1045,11 @@ fn run_cli_toggle(enable: bool, raw_args: &[String]) -> Result<(), String> {
             "arcturus-tweaks" => {
                 set_arcturus_tweaks_enabled(enable, !no_restart)?;
                 println!("[cornice] {action_past} Arcturus Tweaks.");
+            }
+            "fresh-paint" => {
+                set_fresh_paint_enabled(enable)?;
+                needs_steamvr_restart = true;
+                println!("[cornice] {action_past} Fresh Paint.");
             }
             "slo" => {
                 call_daemon_checked("set_slo_enabled", enable, 30)?;
@@ -1150,6 +1177,9 @@ mod tests {
             Some("arcturus-tweaks")
         );
         assert_eq!(normalize_module_name("arcturus"), Some("arcturus-tweaks"));
+        assert_eq!(normalize_module_name("fresh-paint"), Some("fresh-paint"));
+        assert_eq!(normalize_module_name("FreshPaint"), Some("fresh-paint"));
+        assert_eq!(normalize_module_name("vr-settings"), Some("fresh-paint"));
         assert_eq!(normalize_module_name("unknown"), None);
     }
 
@@ -1175,5 +1205,7 @@ mod tests {
         assert!(script.contains("Rechargeables"));
         assert!(script.contains("Arcturus Tweaks"));
         assert!(script.contains("set_arcturus_tweaks_config"));
+        assert!(script.contains("Fresh Paint"));
+        assert!(script.contains("fresh-paint"));
     }
 }

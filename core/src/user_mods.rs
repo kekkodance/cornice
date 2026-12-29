@@ -4,7 +4,7 @@
 use crate::state::{
     installed_passtrue_pc_version, merged_installed_versions, systemd_user_dir, user_config_dir,
     user_share_dir, write_atomic_bytes, write_atomic_file, ArcturusTweaksConfig,
-    ArcturusTweaksStatus, CheapDacStatus, PasstrueStatus, RechargeablesStatus,
+    ArcturusTweaksStatus, CheapDacStatus, FreshPaintStatus, PasstrueStatus, RechargeablesStatus,
 };
 use std::env;
 use std::fs;
@@ -18,6 +18,10 @@ const CHEAPDAC_TONE_SIZE: u64 = 48_000 * 10 * 4; // 10s, 48kHz stereo s16le
 
 pub fn rechargeables_so_path() -> PathBuf {
     user_share_dir().join("modules/rechargeables/libframe_rechargeables.so")
+}
+
+pub fn fresh_paint_so_path() -> PathBuf {
+    user_share_dir().join("modules/fresh-paint/libcornice_fresh_paint.so")
 }
 
 pub fn steamvr_dropin_path() -> PathBuf {
@@ -270,80 +274,285 @@ fn rechargeables_is_enabled() -> bool {
     rechargeables_dropin_path().is_file()
 }
 
-fn sync_steamvr_ld_preload(want_rech: bool) -> Result<(), String> {
-    let dropin = rechargeables_dropin_path();
-    let legacy_unified = steamvr_dropin_path();
-    let rech_so = rechargeables_so_path();
+fn fresh_paint_is_enabled() -> bool {
+    if let Ok(text) = fs::read_to_string(steamvr_dropin_path()) {
+        if text.contains("libcornice_fresh_paint.so") {
+            return true;
+        }
+    }
+    false
+}
 
-    if want_rech && !rech_so.is_file() {
+fn compose_steamvr_ld_preload(
+    existing: &str,
+    rech_so: Option<&str>,
+    fresh_paint_so: Option<&str>,
+) -> String {
+    let mut parts: Vec<String> = existing
+        .split([':', ' ', '\t'])
+        .filter(|item| {
+            !item.is_empty()
+                && !item.ends_with("/libframe_rechargeables.so")
+                && !item.ends_with("/libcornice_fresh_paint.so")
+                && !item.ends_with("/libcornice_arcturus_xr.so")
+                && Some(*item) != rech_so
+                && Some(*item) != fresh_paint_so
+        })
+        .map(str::to_owned)
+        .collect();
+    if let Some(p) = rech_so {
+        parts.push(p.to_string());
+    }
+    if let Some(p) = fresh_paint_so {
+        parts.push(p.to_string());
+    }
+    parts.join(":")
+}
+
+fn restore_steamvr_dropins(
+    unified: &Path,
+    legacy_rech: &Path,
+    prev_unified: Option<&str>,
+    prev_legacy: Option<&str>,
+) {
+    let _ = fs::remove_file(unified);
+    let _ = fs::remove_file(legacy_rech);
+    if let Some(old) = prev_unified {
+        let _ = write_atomic_file(unified, ".zz-cornice-steamvr.tmp", old);
+    }
+    if let Some(old) = prev_legacy {
+        let _ = write_atomic_file(legacy_rech, ".zz-cornice-rechargeables.tmp", old);
+    }
+    let _ = systemctl_user(&["daemon-reload"]);
+}
+
+fn remove_file_if_exists(path: &Path) -> Result<bool, String> {
+    match fs::remove_file(path) {
+        Ok(()) => Ok(true),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(false),
+        Err(e) => Err(format!("Failed to remove {}: {e}", path.display())),
+    }
+}
+
+fn sync_steamvr_ld_preload(
+    want_rech: bool,
+    want_fresh_paint: bool,
+    require_rech: bool,
+    require_fresh_paint: bool,
+) -> Result<(), String> {
+    let unified = steamvr_dropin_path();
+    let legacy_rech = rechargeables_dropin_path();
+    let rech_so = rechargeables_so_path();
+    let fp_so = fresh_paint_so_path();
+
+    let rech_present = rech_so.is_file();
+    let fp_present = fp_so.is_file();
+
+    if want_rech && require_rech && !rech_present {
         return Err(format!(
             "Rechargeables driver is not installed at {}",
             rech_so.display()
         ));
     }
+    if want_fresh_paint && require_fresh_paint && !fp_present {
+        return Err(format!(
+            "Fresh Paint library is not installed at {}",
+            fp_so.display()
+        ));
+    }
 
-    let prev_dropin = fs::read_to_string(&dropin).ok();
-    let prev_unified = fs::read_to_string(&legacy_unified).ok();
-    let had_any = dropin.exists() || legacy_unified.exists();
-    if dropin.exists() {
-        let _ = fs::remove_file(&dropin);
-    }
-    if legacy_unified.exists() {
-        let _ = fs::remove_file(&legacy_unified);
-    }
+    let keep_rech = want_rech && rech_present;
+    let keep_fp = want_fresh_paint && fp_present;
+
+    let prev_unified = fs::read_to_string(&unified).ok();
+    let prev_legacy = fs::read_to_string(&legacy_rech).ok();
+
+    let removed_u = remove_file_if_exists(&unified)?;
+    let removed_l = match remove_file_if_exists(&legacy_rech) {
+        Ok(v) => v,
+        Err(e) => {
+            if removed_u {
+                restore_steamvr_dropins(
+                    &unified,
+                    &legacy_rech,
+                    prev_unified.as_deref(),
+                    prev_legacy.as_deref(),
+                );
+            }
+            return Err(e);
+        }
+    };
+    let had_any = removed_u || removed_l;
     if had_any {
-        let _ = systemctl_user(&["daemon-reload"]);
+        match systemctl_user(&["daemon-reload"]) {
+            Ok(out) if out.status.success() => {}
+            Ok(_) => {
+                restore_steamvr_dropins(
+                    &unified,
+                    &legacy_rech,
+                    prev_unified.as_deref(),
+                    prev_legacy.as_deref(),
+                );
+                return Err("systemctl --user daemon-reload returned an error".into());
+            }
+            Err(e) => {
+                restore_steamvr_dropins(
+                    &unified,
+                    &legacy_rech,
+                    prev_unified.as_deref(),
+                    prev_legacy.as_deref(),
+                );
+                return Err(format!("systemctl --user daemon-reload failed: {e}"));
+            }
+        }
     }
 
-    if !want_rech {
+    if !keep_rech && !keep_fp {
         return Ok(());
     }
 
-    let env_out = systemctl_user(&["show", "-p", "Environment", "--value", "steamvr.service"])
-        .map_err(|e| format!("Could not query steamvr.service environment: {e}"))?;
+    let env_out = match systemctl_user(&["show", "-p", "Environment", "--value", "steamvr.service"])
+    {
+        Ok(out) if out.status.success() => out,
+        Ok(_) => {
+            restore_steamvr_dropins(
+                &unified,
+                &legacy_rech,
+                prev_unified.as_deref(),
+                prev_legacy.as_deref(),
+            );
+            return Err("systemctl --user show steamvr.service returned an error".into());
+        }
+        Err(e) => {
+            restore_steamvr_dropins(
+                &unified,
+                &legacy_rech,
+                prev_unified.as_deref(),
+                prev_legacy.as_deref(),
+            );
+            return Err(format!("Could not query steamvr.service environment: {e}"));
+        }
+    };
     let raw_env = String::from_utf8_lossy(&env_out.stdout);
     let existing = parse_ld_preload_from_systemd_env(raw_env.trim());
     let rech_str = rech_so.to_string_lossy();
+    let fp_str = fp_so.to_string_lossy();
 
-    let mut parts: Vec<String> = existing
-        .split([':', ' ', '\t'])
-        .filter(|item| {
-            !item.is_empty()
-                && *item != rech_str.as_ref()
-                && !item.ends_with("/libframe_rechargeables.so")
-                && !item.ends_with("/libcornice_arcturus_xr.so")
-        })
-        .map(str::to_owned)
-        .collect();
-    parts.push(rech_str.into_owned());
-
-    let joined = parts.join(":");
+    let joined = compose_steamvr_ld_preload(
+        &existing,
+        keep_rech.then_some(rech_str.as_ref()),
+        keep_fp.then_some(fp_str.as_ref()),
+    );
     let escaped = escape_systemd_env_value(&joined);
     let content = format!("[Service]\nEnvironment=\"LD_PRELOAD={escaped}\"\n");
 
-    if let Err(e) = write_atomic_file(&dropin, ".zz-cornice-rechargeables.tmp", &content) {
-        if let Some(old) = prev_dropin {
-            let _ = write_atomic_file(&dropin, ".zz-cornice-rechargeables.tmp", &old);
-        } else if let Some(old) = prev_unified {
-            let _ = write_atomic_file(&legacy_unified, ".zz-cornice-steamvr.tmp", &old);
-        }
-        let _ = systemctl_user(&["daemon-reload"]);
+    if let Err(e) = write_atomic_file(&unified, ".zz-cornice-steamvr.tmp", &content) {
+        restore_steamvr_dropins(
+            &unified,
+            &legacy_rech,
+            prev_unified.as_deref(),
+            prev_legacy.as_deref(),
+        );
         return Err(format!("Failed to install SteamVR LD_PRELOAD drop-in: {e}"));
     }
 
-    let reload = systemctl_user(&["daemon-reload"])
-        .map_err(|e| format!("systemctl --user daemon-reload failed: {e}"))?;
-    if !reload.status.success() {
-        return Err("systemctl --user daemon-reload returned an error".into());
+    match systemctl_user(&["daemon-reload"]) {
+        Ok(out) if out.status.success() => Ok(()),
+        Ok(_) => {
+            restore_steamvr_dropins(
+                &unified,
+                &legacy_rech,
+                prev_unified.as_deref(),
+                prev_legacy.as_deref(),
+            );
+            Err("systemctl --user daemon-reload returned an error".into())
+        }
+        Err(e) => {
+            restore_steamvr_dropins(
+                &unified,
+                &legacy_rech,
+                prev_unified.as_deref(),
+                prev_legacy.as_deref(),
+            );
+            Err(format!("systemctl --user daemon-reload failed: {e}"))
+        }
     }
-    Ok(())
 }
 
 pub fn set_rechargeables_enabled(enable: bool) -> Result<(), String> {
     if enable && !rechargeables_chemistry_path().exists() {
         let _ = write_chemistry("nimh");
     }
-    sync_steamvr_ld_preload(enable)
+    sync_steamvr_ld_preload(enable, fresh_paint_is_enabled(), enable, false)
+}
+
+pub fn set_fresh_paint_enabled(enable: bool) -> Result<(), String> {
+    sync_steamvr_ld_preload(rechargeables_is_enabled(), enable, false, enable)
+}
+
+pub fn read_fresh_paint_status() -> FreshPaintStatus {
+    let installed = fresh_paint_so_path().is_file();
+    let enabled = fresh_paint_is_enabled();
+    let vr_pid = find_process_pid_by_comm("vrserver");
+    let loaded_in_vrserver = vr_pid
+        .map(|pid| process_maps_contains(pid, "libcornice_fresh_paint.so"))
+        .unwrap_or(false);
+
+    let mut css_served = 0u64;
+    let mut js_served = 0u64;
+    if let Some(pid) = vr_pid {
+        if loaded_in_vrserver {
+            let rt_dir = env::var("XDG_RUNTIME_DIR").unwrap_or_else(|_| {
+                #[cfg(unix)]
+                {
+                    let uid = Command::new("id")
+                        .arg("-u")
+                        .output()
+                        .ok()
+                        .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())
+                        .unwrap_or_else(|| "1000".to_string());
+                    format!("/run/user/{uid}")
+                }
+                #[cfg(not(unix))]
+                {
+                    "/tmp".to_string()
+                }
+            });
+            let state_path = PathBuf::from(rt_dir).join("cornice-fresh-paint/state");
+            if let Ok(text) = fs::read_to_string(&state_path) {
+                let mut file_pid: Option<u32> = None;
+                for line in text.lines() {
+                    if let Some((k, v)) = line.split_once('=') {
+                        match k.trim() {
+                            "pid" => file_pid = v.trim().parse().ok(),
+                            "css_served" => css_served = v.trim().parse().unwrap_or(0),
+                            "js_served" => js_served = v.trim().parse().unwrap_or(0),
+                            _ => {}
+                        }
+                    }
+                }
+                if file_pid != Some(pid) {
+                    css_served = 0;
+                    js_served = 0;
+                }
+            }
+        }
+    }
+
+    let versions = merged_installed_versions();
+    let version = versions
+        .get("fresh-paint")
+        .map(|e| e.version.clone())
+        .unwrap_or_default();
+
+    FreshPaintStatus {
+        installed,
+        enabled,
+        loaded_in_vrserver,
+        css_served,
+        js_served,
+        version,
+    }
 }
 
 pub fn read_rechargeables_status() -> RechargeablesStatus {
@@ -533,7 +742,12 @@ pub fn set_arcturus_tweaks_enabled(enable: bool, restart_service: bool) -> Resul
         .map(|s| s.contains("libcornice_arcturus_xr.so"))
         .unwrap_or(false)
     {
-        let _ = sync_steamvr_ld_preload(rechargeables_is_enabled());
+        let _ = sync_steamvr_ld_preload(
+            rechargeables_is_enabled(),
+            fresh_paint_is_enabled(),
+            false,
+            false,
+        );
     }
 
     if !enable {
@@ -989,6 +1203,30 @@ mod tests {
         assert_eq!(
             parse_ld_preload_from_systemd_env(raw),
             "/usr/lib/foo.so:/home/steamos/.local/share/cornice/modules/rechargeables/libframe_rechargeables.so"
+        );
+    }
+
+    #[test]
+    fn test_compose_steamvr_ld_preload_coexistence() {
+        let rech =
+            "/home/steamos/.local/share/cornice/modules/rechargeables/libframe_rechargeables.so";
+        let fp = "/home/steamos/.local/share/cornice/modules/fresh-paint/libcornice_fresh_paint.so";
+        let ext = "/usr/lib/libexternal.so";
+        assert_eq!(
+            compose_steamvr_ld_preload(ext, Some(rech), Some(fp)),
+            format!("{ext}:{rech}:{fp}")
+        );
+        assert_eq!(
+            compose_steamvr_ld_preload(&format!("{ext}:{rech}:{fp}"), Some(rech), None),
+            format!("{ext}:{rech}")
+        );
+        assert_eq!(
+            compose_steamvr_ld_preload(&format!("{ext}:{rech}:{fp}"), None, Some(fp)),
+            format!("{ext}:{fp}")
+        );
+        assert_eq!(
+            compose_steamvr_ld_preload(&format!("{ext}:{rech}:{fp}"), None, None),
+            ext
         );
     }
 

@@ -100,6 +100,7 @@ def main() -> None:
 
     release_manifest = json.loads(Path(args.manifest).read_text(encoding="utf-8"))
     rel_tag = release_manifest["tag"]
+    rel_component = release_manifest.get("component", "all")
     for cid, entry in release_manifest["components"].items():
         if args.only_if_newer and cid in existing_comps:
             if not is_semver_newer_or_equal(entry["version"], existing_comps[cid]["version"]):
@@ -109,13 +110,18 @@ def main() -> None:
         existing_comps[cid] = copied
 
     ordered = {}
+    require_all = (rel_component == "all") or (not cat_path.is_file() and not args.seed_manifest)
     for cid in expected_ids:
         if cid not in existing_comps:
-            raise SystemExit(
-                f"Catalog is missing component '{cid}'. Publish an 'all' release or pass --seed-manifest."
-            )
+            if require_all:
+                raise SystemExit(
+                    f"Catalog is missing component '{cid}'. Publish an 'all' release or pass --seed-manifest."
+                )
+            continue
         validate_entry(cid, existing_comps[cid])
         ordered[cid] = existing_comps[cid]
+    if "core" not in ordered:
+        raise SystemExit("Catalog is missing required component 'core'.")
 
     out = {
         "schema": 2,

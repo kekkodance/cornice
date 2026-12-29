@@ -8,6 +8,7 @@
     fixdacsleep: ["Fix DAC Sleep", "0.1.0", "dsp_service"],
     cheapdac: ["I Have a Cheap DAC", "0.1.0", "cheapdac"],
     "arcturus-tweaks": ["Arcturus Tweaks", "0.1.0", "arcturus"],
+    "fresh-paint": ["Fresh Paint", "0.1.0", "steamvr"],
   };
 
   function previewOffer(target, previewPhase = "confirm") {
@@ -63,9 +64,13 @@
     }
     const { rechargeables: rech, passtrue: pt, slo, fixdacsleep: fix, cheapdac: cheap } = mods;
     const arcturus = mods["arcturus-tweaks"];
+    const freshPaint = mods["fresh-paint"];
     rech.chemistry = chemistry;
     rech.loadedInVrserver = rech.enabled;
     pt.loadedInVrcompositor = pt.enabled;
+    freshPaint.loadedInVrserver = freshPaint.enabled;
+    freshPaint.cssServed = freshPaint.enabled ? 2 : 0;
+    freshPaint.jsServed = freshPaint.enabled ? 2 : 0;
     arcturus.appInstalled = true;
     arcturus.loadedInCc = arcturus.enabled;
     arcturus.wbEnabled = true;
@@ -93,8 +98,8 @@
     if (scene === "error") state.lastError = "System helper is unavailable.";
     if (scene === "enable" || scene === "disable") {
       const on = scene === "enable";
-      rech.enabled = pt.enabled = slo.enabled = fix.enabled = on;
-      rech.loadedInVrserver = pt.loadedInVrcompositor = slo.active = fix.guardMapped = !on;
+      rech.enabled = pt.enabled = slo.enabled = fix.enabled = freshPaint.enabled = on;
+      rech.loadedInVrserver = pt.loadedInVrcompositor = slo.active = fix.guardMapped = freshPaint.loadedInVrserver = !on;
       state.pendingSlo = state.pendingFixDac = state.pendingSteamvrRestart = true;
     }
     if (scene === "outdatedRestart") {
@@ -160,16 +165,20 @@
       mod.enabled = enabled;
     }
     if (action === "restart_steamvr" || action === "reboot_system") {
+      const freshPaint = state.modules["fresh-paint"];
       rechargeables.loadedInVrserver = rechargeables.enabled;
       passtrue.loadedInVrcompositor = passtrue.enabled;
+      if (freshPaint) freshPaint.loadedInVrserver = freshPaint.enabled;
       slo.active = slo.enabled;
       fixdacsleep.guardMapped = fixdacsleep.enabled;
       state.pendingSlo = state.pendingFixDac = false;
       if (action === "reboot_system") state.pendingReboot = false;
     }
+    const fpMod = state.modules["fresh-paint"];
     state.pendingSteamvrRestart = !!(state.pendingSlo || state.pendingFixDac ||
       rechargeables.enabled !== rechargeables.loadedInVrserver ||
-      passtrue.enabled !== passtrue.loadedInVrcompositor);
+      passtrue.enabled !== passtrue.loadedInVrcompositor ||
+      (fpMod && fpMod.enabled !== fpMod.loadedInVrserver));
     if (action === "check_updates") state.update = { checked: true };
     if (action === "clear_error") state.lastError = null;
     if (action === "legacy_review") state.reviewing = request.value;
@@ -203,6 +212,7 @@
       fixdacsleep: "USB-C audio reconnected after sleep.",
       cheapdac: "USB DAC detected. Audio keep-alive is active.",
       "arcturus-tweaks": "Arcturus Tweaks v0.1.1 is available.",
+      "fresh-paint": "VR Settings theme loaded into SteamVR.",
     };
     return {
       kind: "mod", moduleId: event, title: mod.title, shortBody: messages[event], body: messages[event],

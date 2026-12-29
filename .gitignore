@@ -4,6 +4,7 @@ core/target/
 modules/passtrue/frame/dist/
 modules/passtrue/pc/dist/
 modules/passtrue/pc/obj/
+modules/fresh-paint/embedded_assets.h
 *.tmp
 *.bak
 .DS_Store

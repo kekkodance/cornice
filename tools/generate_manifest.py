@@ -15,6 +15,7 @@ COMPONENT_PATHS = {
     "fixdacsleep": ["modules/fixdacsleep/"],
     "cheapdac": ["modules/cheapdac/"],
     "arcturus-tweaks": ["modules/arcturus-tweaks/"],
+    "fresh-paint": ["modules/fresh-paint/"],
 }
 
 CORE_EXTRA_FILES = [

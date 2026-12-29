@@ -183,7 +183,8 @@ fi
 
 rm -rf -- "$USER_SHARE" "$USER_CONFIG" "$USER_STATE" \
           "${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/frame-passtrue" \
-          "${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/cornice-arcturus-wb"
+          "${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/cornice-arcturus-wb" \
+          "${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/cornice-fresh-paint"
 
 systemctl_user daemon-reload
 systemctl_user reset-failed cornice-ui.service cornice-cheapdac.service 2>/dev/null || true

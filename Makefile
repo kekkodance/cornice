@@ -13,14 +13,14 @@ AARCH64_CFLAGS := $(COMMON_CFLAGS) $(AARCH64_CPU_FLAG)
 
 COMMIT := $(shell git log -1 --format=%h --abbrev=12 -- modules/passtrue/frame modules/passtrue/version.h 2>/dev/null || echo local)
 
-.PHONY: all aarch64 aarch64-core aarch64-rechargeables aarch64-passtrue aarch64-fixdacsleep aarch64-arcturus-tweaks bundles test clean
+.PHONY: all aarch64 aarch64-core aarch64-rechargeables aarch64-passtrue aarch64-fixdacsleep aarch64-arcturus-tweaks aarch64-fresh-paint bundles test clean
 
 all: aarch64 bundles
 
 dist:
 	mkdir -p dist
 
-aarch64: aarch64-core aarch64-rechargeables aarch64-passtrue aarch64-fixdacsleep aarch64-arcturus-tweaks
+aarch64: aarch64-core aarch64-rechargeables aarch64-passtrue aarch64-fixdacsleep aarch64-arcturus-tweaks aarch64-fresh-paint
 
 aarch64-core: | dist
 	cd core && cargo build --locked --release --target aarch64-unknown-linux-musl
@@ -53,6 +53,16 @@ aarch64-arcturus-tweaks: | dist
 		-o dist/libcornice_arcturus_ui.so \
 		modules/arcturus-tweaks/camera_control_hook.c -ldl -lm
 
+aarch64-fresh-paint: | dist
+	tmp_dir="$$(mktemp -d)" && trap 'rm -rf "$$tmp_dir"' EXIT && \
+		python3 modules/fresh-paint/embed_assets.py "$$tmp_dir/embedded_assets.h" && \
+		$(AARCH64_CC) -std=gnu11 $(AARCH64_CFLAGS) \
+			-I"$$tmp_dir" -Imodules/fresh-paint \
+			-shared -Wl,--version-script=modules/fresh-paint/fresh_paint.map \
+			-Wl,--as-needed -Wl,--gc-sections -Wl,-O1 -Wl,-z,max-page-size=4096 -Wl,--strip-all \
+			-o dist/libcornice_fresh_paint.so \
+			modules/fresh-paint/fresh_paint_hook.c -ldl -lpthread
+
 bundles: | dist
 	tar --sort=name --mtime=@0 --owner=0 --group=0 --numeric-owner -czf dist/cornice-slo.tar.gz \
 		-C modules/slo frame-slo.sh frame-slo-resume.sh \
@@ -69,16 +79,20 @@ test:
 	bash -n modules/slo/frame-slo.sh
 	bash -n modules/slo/frame-slo-resume.sh
 	bash -n modules/cheapdac/usb-dac-keepalive.sh
-	if command -v node >/dev/null 2>&1; then node --check core/ui/inject.js && node --check core/ui/previews.js && node --test core/ui/settings.test.cjs; fi
+	if command -v node >/dev/null 2>&1; then node --check core/ui/inject.js && node --check core/ui/previews.js && node --check modules/fresh-paint/vrsettings-tagger.js && node --test core/ui/settings.test.cjs; fi
 	tmp_dir="$$(mktemp -d)" && trap 'rm -rf "$$tmp_dir"' EXIT && \
 		$(CC) -O1 -Wall -Wextra -Werror -o "$$tmp_dir/test_driver" modules/rechargeables/driver/test_driver.c -lpthread -ldl -lm && \
 		"$$tmp_dir/test_driver" && \
 		$(CC) -std=gnu11 -O1 -Wall -Wextra -Werror -o "$$tmp_dir/test_arcturus" modules/arcturus-tweaks/test_arcturus_tweaks.c -lm && \
 		"$$tmp_dir/test_arcturus" && \
+		python3 modules/fresh-paint/embed_assets.py "$$tmp_dir/embedded_assets.h" && \
+		$(CC) -std=gnu11 -O1 -Wall -Wextra -Werror -I"$$tmp_dir" -Imodules/fresh-paint -o "$$tmp_dir/test_fresh_paint" modules/fresh-paint/test_fresh_paint.c && \
+		"$$tmp_dir/test_fresh_paint" && \
+		$(CC) -std=gnu11 -Os -Wall -Wextra -Werror -fPIC -fvisibility=hidden -I"$$tmp_dir" -Imodules/fresh-paint -shared -Wl,--version-script=modules/fresh-paint/fresh_paint.map -o "$$tmp_dir/libcornice_fresh_paint.so" modules/fresh-paint/fresh_paint_hook.c -ldl -lpthread && \
 		$(CC) -std=gnu11 -Os -Wall -Wextra -Werror -shared -fPIC -o "$$tmp_dir/libtypec_unbind_guard.so" modules/fixdacsleep/guard/typec_unbind_guard.c -ldl -pthread
 	cd core && cargo clippy --locked --all-targets -- -D warnings
 	cd core && cargo test --locked
 
 clean:
-	rm -rf dist
+	rm -rf dist modules/fresh-paint/embedded_assets.h
 	cd core && cargo clean

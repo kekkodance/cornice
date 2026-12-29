@@ -1,5 +1,5 @@
 #!/bin/sh
-# Cornice status check across Core and all 6 Steam Frame mods.
+# Cornice status check across Core and all 7 Steam Frame mods.
 set -u
 
 USER_SHARE="${XDG_DATA_HOME:-${HOME}/.local/share}/cornice"
@@ -128,4 +128,20 @@ WB_FILE="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/cornice-arcturus-wb"
 if [ -f "$WB_FILE" ]; then
     printf 'White balance:\n'
     sed 's/^/  /' "$WB_FILE"
+fi
+
+printf '\n--- 7. Fresh Paint ---\n'
+FP_ENABLED=no
+if grep -Fq 'libcornice_fresh_paint.so' "$STEAMVR_DROPIN" 2>/dev/null; then
+    FP_ENABLED=yes
+fi
+printf 'Enabled      : %s\n' "$FP_ENABLED"
+if [ -n "$VR_PID" ] && grep -q 'libcornice_fresh_paint\.so' "/proc/${VR_PID}/maps" 2>/dev/null; then
+    printf 'vrserver     : RUNNING (PID %s) - LOADED\n' "$VR_PID"
+else
+    printf 'vrserver     : %s\n' "$([ -n "$VR_PID" ] && echo "RUNNING (PID $VR_PID) - not loaded" || echo 'not running')"
+fi
+FP_STATE="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/cornice-fresh-paint/state"
+if [ -n "$VR_PID" ] && grep -qx "pid=$VR_PID" "$FP_STATE" 2>/dev/null; then
+    sed 's/^/  /' "$FP_STATE"
 fi

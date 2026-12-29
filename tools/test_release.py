@@ -230,6 +230,59 @@ class ReleaseTests(unittest.TestCase):
             (dist / "status.sh").unlink()
             self.assertIn("Missing release artifact", generate("v1.2.4", "core").stderr)
 
+            # 5. Updating an existing catalog with a single-component release succeeds even if a newer
+            # unreleased component was added to components.json, and releasing that component adds it.
+            cat_partial = folder / "catalog-partial.json"
+            partial_data = json.loads(cat_path.read_bytes())
+            partial_data["components"].pop("fresh-paint", None)
+            cat_partial.write_bytes((json.dumps(partial_data, indent=2) + "\n").encode())
+            (dist / "status.sh").write_bytes(b"v1.2.4-status.sh")
+            self.assertEqual(generate("v1.2.4", "core").returncode, 0)
+            subprocess.run(
+                [
+                    sys.executable,
+                    ROOT / "tools/update_catalog.py",
+                    "--catalog",
+                    str(cat_partial),
+                    "--manifest",
+                    str(dist / "manifest.json"),
+                    "--repo",
+                    "kekkodance/cornice",
+                    "--channel",
+                    "stable",
+                ],
+                cwd=folder,
+                check=True,
+            )
+            partial_after_core = json.loads(cat_partial.read_bytes())
+            self.assertNotIn("fresh-paint", partial_after_core["components"])
+            self.assertEqual(partial_after_core["components"]["core"]["version"], "1.2.4")
+
+            shutil.rmtree(dist)
+            dist.mkdir()
+            (dist / "libcornice_fresh_paint.so").write_bytes(b"fresh-paint-so")
+            fp_res = generate("fresh-paint-v0.1.0", "fresh-paint")
+            self.assertEqual(fp_res.returncode, 0, fp_res.stderr)
+            subprocess.run(
+                [
+                    sys.executable,
+                    ROOT / "tools/update_catalog.py",
+                    "--catalog",
+                    str(cat_partial),
+                    "--manifest",
+                    str(dist / "manifest.json"),
+                    "--repo",
+                    "kekkodance/cornice",
+                    "--channel",
+                    "stable",
+                ],
+                cwd=folder,
+                check=True,
+            )
+            partial_after_fp = json.loads(cat_partial.read_bytes())
+            self.assertIn("fresh-paint", partial_after_fp["components"])
+            self.assertEqual(partial_after_fp["components"]["fresh-paint"]["tag"], "fresh-paint-v0.1.0")
+
 
 if __name__ == "__main__":
     unittest.main()

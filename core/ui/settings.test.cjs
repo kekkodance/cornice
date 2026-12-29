@@ -16,11 +16,13 @@ assert.ok(start > 0 && end > start);
 
 function settings() {
   const modules = {};
-  for (const id of ["rechargeables", "passtrue", "slo", "fixdacsleep", "cheapdac", "arcturus-tweaks"]) {
+  for (const id of ["rechargeables", "passtrue", "slo", "fixdacsleep", "cheapdac", "arcturus-tweaks", "fresh-paint"]) {
     modules[id] = { installed: true, enabled: true, active: true };
   }
   modules["arcturus-tweaks"].appInstalled = true;
   modules["arcturus-tweaks"].loadedInCc = true;
+  modules["fresh-paint"].cssServed = 2;
+  modules["fresh-paint"].jsServed = 2;
   const state = { modules, update: {}, rootHelperAvailable: true, pendingSteamvrRestart: true };
   const controls = {
     Section: "section", Field: "field", ButtonItem: "action", ButtonControl: "button",
@@ -76,7 +78,7 @@ test("each mod has independent Advanced and switch actions, with focus restored 
   const [info, mods] = ui.sections();
   assert.equal(info.label, "Info");
   assert.equal(mods.label, "Mods");
-  assert.equal(mods.children.length, 6);
+  assert.equal(mods.children.length, 7);
   for (const row of mods.children) {
     const [button, toggle] = row.children[0].children;
     assert.equal(button.children[0], "Advanced");
@@ -94,14 +96,14 @@ test("each mod has independent Advanced and switch actions, with focus restored 
     assert.equal(ui.actions.at(-1).action, "set_" + row.key + "_enabled");
     assert.equal(ui.actions.at(-1).enabled, false);
   }
-  assert.equal(ui.actions.length, 6);
+  assert.equal(ui.actions.length, 7);
   assert.equal(ui.dialogs.length, 0);
 });
 
 test("restart is explicit, confirmed and names the pending mods", () => {
   const ui = settings();
   const restart = ui.sections()[0].children[1];
-  assert.match(restart.description, /Rechargeables and PassTrue/);
+  assert.match(restart.description, /Rechargeables, PassTrue, and Fresh Paint/);
   restart.onClick();
   assert.equal(ui.actions.length, 0);
   ui.dialogs[0].onOK();
@@ -148,7 +150,7 @@ test("version and update button share a row with accurate check feedback", () =>
   assert.equal(row().label, "Version v0.1.0");
   ui.state.corniceVersion = "1.2.3";
   assert.equal(row().label, "Version v1.2.3");
-  assert.equal(row().description, "6 of 6 mods enabled");
+  assert.equal(row().description, "7 of 7 mods enabled");
   assert.equal(row().children[0], "Check for Updates");
   row().onClick();
   assert.equal(ui.actions[0].action, "check_updates");
@@ -200,6 +202,18 @@ test("arcturus tweaks advanced hides dependent controls when feature toggles are
   assert.ok(!keys().includes("arcturus-notif-pct"));
 });
 
+test("fresh paint advanced shows vrserver hook and injected asset diagnostics", () => {
+  const ui = settings();
+  ui.state.modules["fresh-paint"].loadedInVrserver = true;
+  const row = ui.sections()[1].children.find(r => r.key === "fresh-paint");
+  row.children[0].children[0].onClick();
+  const fields = ui.sections()[0].children;
+  assert.equal(fields[1].label, "SteamVR server hook");
+  assert.equal(fields[1].children[0], "Loaded");
+  assert.equal(fields[2].label, "Assets injected");
+  assert.equal(fields[2].children[0], "2 / 2");
+});
+
 test("unavailable services disable only the affected switches", () => {
   const ui = settings();
   ui.state.rootHelperAvailable = false;
@@ -241,7 +255,7 @@ test("all developer settings scenarios render and exit without changing the live
   for (const option of find("scene").rgOptions) {
     find("scene").onChange(option);
     find("settings").onClick();
-    assert.equal(ui.sections().find(s => s.label === "Mods").children.length, 6);
+    assert.equal(ui.sections().find(s => s.label === "Mods").children.length, 7);
     find("exit").onClick();
   }
   assert.equal(JSON.stringify(ui.state), live);
@@ -338,4 +352,187 @@ test("clearing a test toast leaves real update and mod tray entries alone", () =
   assert.deepEqual(removed, ["preview"]);
   clear(() => true);
   assert.deepEqual(removed, ["preview", "real", "pc"]);
+});
+
+// Model the Steam side of navigation with a local OpenVR property store.
+test("Fresh Paint routes Back and Search only from active VR Settings", async () => {
+  const values = new Map(), subscriptions = new Map(), calls = [];
+  const paths = {
+    SetStringPathProperty(key, value) {
+      values.set(key, value);
+      return subscriptions.get(key)?.(value);
+    },
+    GetStringPathProperty: key => values.get(key),
+    RegisterForPathPropertyChange(key, callback) {
+      subscriptions.set(key, callback);
+      return { unregister: () => subscriptions.delete(key) };
+    },
+  };
+  const action = { active: true, icon: { enum: 21 } };
+  let headerInput = null;
+  const input = {
+    isConnected: true, placeholder: "Find games", closest: () => ({ innerText: "14:26" }),
+    getBoundingClientRect: () => ({ width: 440 }),
+    focus: () => calls.push("focus"), click: () => calls.push("click"),
+  };
+  const localized = {
+    "#ActionButtonLabelBack": "Indietro",
+    "#ActionButtonLabelSelect": "Seleziona",
+    "#SearchPlaceholder": "Cerca giochi o profili...",
+  };
+  const window = {
+    LocalizationManager: { LocalizeString: key => localized[key] || key },
+    SteamClient: { OpenVR: { PathProperties: paths, VROverlay: {
+      SwitchToDashboardOverlay(key) { calls.push(key); action.active = false; },
+    } } },
+    vrFrameStore: { activeFrame: { isVisible: true, actionDefinitions: [action] } },
+    SteamUIStore: { WindowStore: { VRGamepadUIMainWindowInstance: {
+      BrowserWindow: { document: { querySelector: () => headerInput } },
+    } } },
+  };
+  const code = source.slice(source.indexOf("  function connectFreshPaint()"),
+    source.indexOf("  function getModalOwnerWindow"));
+  const sync = vm.runInNewContext(code + "\nsyncFreshPaint", {
+    window, LOG: "", console, clearTimeout, setTimeout: fn => fn(),
+  });
+  const state = { modules: { "fresh-paint": { loadedInVrserver: true } } };
+  sync(state);
+  sync(state);
+  const base = "/cornice/fresh_paint/";
+  const send = (intent, time = Date.now()) =>
+    paths.SetStringPathProperty(base + "request", intent + ":" + time);
+  assert.equal(subscriptions.size, 1);
+  // Cold boot before #header mounts still publishes localized Back, Select, and Search.
+  assert.deepEqual(JSON.parse(values.get(base + "labels")), {
+    search: "Cerca giochi o profili...",
+    back: "Indietro",
+    select: "Seleziona",
+  });
+  headerInput = input;
+  await send("ready");
+  // Mounted #header with unrelated text must not overwrite the localized Back label.
+  assert.deepEqual(JSON.parse(values.get(base + "labels")), {
+    search: input.placeholder,
+    back: "Indietro",
+    select: "Seleziona",
+  });
+  await send("back", Date.now() - 30000);
+  await send("unknown");
+  assert.deepEqual(calls, []);
+  await send("back");
+  await send("search");
+  assert.deepEqual(calls, ["valve.steam.gamepadui.main"]);
+  action.active = true;
+  await send("search", Date.now() + 1);
+  assert.deepEqual(calls.slice(1), ["valve.steam.gamepadui.main", "focus", "click"]);
+  sync({});
+  assert.equal(subscriptions.size, 0);
+  assert.equal(values.get(base + "labels"), "");
+});
+
+test("Fresh Paint footer wires localized Select hint and clickable Back button", () => {
+  const script = fs.readFileSync(path.join(__dirname, "../../modules/fresh-paint/vrsettings-tagger.js"), "utf8");
+  const sent = [];
+  const makeEl = tag => {
+    const el = {
+      tagName: tag.toUpperCase(),
+      className: "",
+      textContent: "",
+      attrs: {},
+      children: [],
+      listeners: {},
+      hidden: false,
+      setAttribute(k, v) { this.attrs[k] = v; },
+      removeAttribute(k) { delete this.attrs[k]; },
+      appendChild(c) { this.children.push(c); return c; },
+      addEventListener(ev, fn) { this.listeners[ev] = fn; },
+      remove() {},
+      get firstElementChild() { return this.children[0] || null; },
+      get lastElementChild() { return this.children[this.children.length - 1] || null; },
+      querySelector(sel) {
+        const cls = sel.replace(/^\./, "");
+        return this.children.find(c => c.className === cls) || null;
+      },
+    };
+    return el;
+  };
+  const panel = makeEl("div");
+  const root = {
+    isConnected: true,
+    classList: { contains: c => c === "Overlay" },
+    querySelector: sel => sel === ".SettingsMainPanel" ? panel : null,
+    querySelectorAll: () => [],
+  };
+  const labels = JSON.stringify({ back: "Indietro", select: "Seleziona", search: "Cerca..." });
+  vm.runInNewContext(script, {
+    window: {
+      VRHTML: {
+        VRPathProperties: {
+          RegisterForStringPathPropertyChangedEvents: () => ({ unregister() {} }),
+          GetStringPathProperty: () => labels,
+          SetStringPathProperty: (k, v) => sent.push([k, v]),
+        },
+      },
+    },
+    document: {
+      readyState: "complete",
+      body: {},
+      addEventListener() {},
+      createElement: makeEl,
+      querySelector: () => root,
+    },
+    MutationObserver: class { observe() {} },
+    requestAnimationFrame: fn => fn(),
+  });
+  const footer = panel.querySelector(".FreshPaintFooter");
+  assert.ok(footer);
+  assert.equal(footer.firstElementChild.tagName, "SPAN");
+  assert.equal(footer.firstElementChild.attrs["data-vr-button"], "A");
+  assert.equal(footer.firstElementChild.textContent, "Seleziona");
+  assert.equal(footer.lastElementChild.tagName, "BUTTON");
+  assert.equal(footer.lastElementChild.attrs["data-vr-button"], "B");
+  assert.equal(footer.lastElementChild.textContent, "Indietro");
+  footer.lastElementChild.listeners.click();
+  assert.ok(sent.some(([k, v]) => k === "/cornice/fresh_paint/request" && /^back:\d{13}$/.test(v)));
+});
+
+test("Fresh Paint ignores unrelated dashboard and scroll mutations", () => {
+  const script = fs.readFileSync(path.join(__dirname, "../../modules/fresh-paint/vrsettings-tagger.js"), "utf8");
+  const frames = [];
+  let observe;
+  const root = {
+    isConnected: true,
+    contains: node => node.inSettings,
+    classList: { contains: () => false },
+    querySelector: () => null,
+    querySelectorAll: () => [],
+  };
+  vm.runInNewContext(script, {
+    window: {},
+    document: {
+      readyState: "complete", body: {}, addEventListener() {},
+      querySelector: () => root.isConnected ? root : null,
+    },
+    MutationObserver: class {
+      constructor(fn) { observe = fn; }
+      observe() {}
+    },
+    requestAnimationFrame: fn => frames.push(fn),
+  });
+  const unrelated = { type: "childList", target: {}, addedNodes: [] };
+  const hover = { type: "attributes", target: { inSettings: true, matches: () => false } };
+  for (let i = 0; i < 60; i++) observe([unrelated, hover]);
+  assert.equal(frames.length, 0);
+  const tab = { type: "attributes", target: { inSettings: true, matches: () => true } };
+  observe([tab]);
+  observe([tab]);
+  assert.equal(frames.length, 1);
+  frames.shift()();
+  root.isConnected = false;
+  observe([unrelated]);
+  frames.shift()();
+  observe([unrelated]);
+  assert.equal(frames.length, 0);
+  observe([{ type: "childList", addedNodes: [{ nodeType: 1, matches: () => true }] }]);
+  assert.equal(frames.length, 1);
 });

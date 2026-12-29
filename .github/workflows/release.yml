@@ -16,6 +16,7 @@ on:
           - fixdacsleep
           - cheapdac
           - arcturus-tweaks
+          - fresh-paint
           - all
       version:
         description: 'Semantic version, for example 0.2.0, 0.1.2, or 0.2.0-rc.1'
@@ -225,6 +226,14 @@ jobs:
               gcc -std=gnu11 -O1 -Wall -Wextra -Werror -o "$tmp_dir/test_arcturus" modules/arcturus-tweaks/test_arcturus_tweaks.c -lm
               "$tmp_dir/test_arcturus"
               ;;
+            fresh-paint)
+              node --check modules/fresh-paint/vrsettings-tagger.js
+              tmp_dir="$(mktemp -d)"
+              trap 'rm -rf "$tmp_dir"' EXIT
+              python3 modules/fresh-paint/embed_assets.py "$tmp_dir/embedded_assets.h"
+              gcc -std=gnu11 -O1 -Wall -Wextra -Werror -I"$tmp_dir" -Imodules/fresh-paint -o "$tmp_dir/test_fresh_paint" modules/fresh-paint/test_fresh_paint.c
+              "$tmp_dir/test_fresh_paint"
+              ;;
             all)
               make test
               make -C modules/passtrue/frame test-ci PYTHON=/usr/bin/python3
@@ -273,11 +282,16 @@ jobs:
               BUILT_FILES=(libcornice_arcturus_ui.so)
               SO_FILES=(dist/libcornice_arcturus_ui.so)
               ;;
+            fresh-paint)
+              make aarch64-fresh-paint
+              BUILT_FILES=(libcornice_fresh_paint.so)
+              SO_FILES=(dist/libcornice_fresh_paint.so)
+              ;;
             all)
               make -j2 aarch64 bundles
               cp install.sh uninstall.sh status.sh dist/
-              BUILT_FILES=(cornice libframe_rechargeables.so libVkLayer_frame_passtrue.so libtypec_unbind_guard.so cornice-slo.tar.gz cornice-cheapdac.tar.gz libcornice_arcturus_ui.so install.sh uninstall.sh status.sh)
-              SO_FILES=(dist/libframe_rechargeables.so dist/libVkLayer_frame_passtrue.so dist/libtypec_unbind_guard.so dist/libcornice_arcturus_ui.so)
+              BUILT_FILES=(cornice libframe_rechargeables.so libVkLayer_frame_passtrue.so libtypec_unbind_guard.so cornice-slo.tar.gz cornice-cheapdac.tar.gz libcornice_arcturus_ui.so libcornice_fresh_paint.so install.sh uninstall.sh status.sh)
+              SO_FILES=(dist/libframe_rechargeables.so dist/libVkLayer_frame_passtrue.so dist/libtypec_unbind_guard.so dist/libcornice_arcturus_ui.so dist/libcornice_fresh_paint.so)
               ;;
           esac
 
