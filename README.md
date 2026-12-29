@@ -26,35 +26,35 @@ Cornice combines my previously independent modifications into one installable pa
   <tbody>
     <tr>
       <td align="center" nowrap><a href="modules/rechargeables/README.md"><img src="assets/modules/rechargeables.svg" width="56" height="56" alt="Rechargeables" /></a><br /><strong><a href="modules/rechargeables/README.md">Rechargeables</a></strong></td>
-      <td>Remaps Steam Frame controller battery reporting for 1.2V Ni-MH AA cells. Live <code>Alkaline</code> / <code>Ni-MH</code> switching in both <strong>Settings -&gt; Cornice</strong> and <strong>Settings -&gt; Controller -&gt; Steam Frame Controllers</strong>.</td>
+      <td>Adds Steam Frame controller battery reporting for 1.2V Ni-MH AA cells <code>Alkaline</code> / <code>Ni-MH</code> switching in <strong>Settings -&gt; Controller -&gt; Steam Frame Controllers</strong>.</td>
     </tr>
     <tr>
       <td align="center" nowrap><a href="modules/laser-first/README.md"><img src="assets/modules/laser-first.svg" width="56" height="56" alt="Laser First" /></a><br /><strong><a href="modules/laser-first/README.md">Laser First</a></strong></td>
-      <td>Keeps the controller laser pointer active in SteamOS and SteamVR menus without squeezing the grips, toggling <code>dashboard.preferGamepadMode</code> live with zero SteamVR restart.</td>
+      <td>Keeps the controller laser pointer active in SteamOS and SteamVR menus without squeezing the grips</td>
     </tr>
     <tr>
       <td align="center" nowrap><a href="modules/passtrue/README.md"><img src="assets/modules/passtrue.svg" width="56" height="56" alt="PassTrue" /></a><br /><strong><a href="modules/passtrue/README.md">PassTrue</a></strong></td>
-      <td>Vulkan implicit layer fixing washed-out greens in Steam Link VR desktop passthrough <em>(pair with the Windows PC companion below)</em>.</td>
+      <td>Fixes washed-out greens in Steam Link VR desktop passthrough <em>(pair with the Windows PC companion below)</em>.</td>
     </tr>
     <tr>
       <td align="center" nowrap><a href="modules/slo/README.md"><img src="assets/modules/slo.svg" width="56" height="56" alt="Single-Link Operation" /></a><br /><strong><a href="modules/slo/README.md">Single-Link Operation</a></strong></td>
-      <td>Keeps the shared WCN7850 radio on one link during VR Link streaming, disables PCIe ASPM stalls on stream, filters UberLink MTU probes on <code>wlan0</code>, marks UDP 10400 uplink QoS (<code>DSCP CS5</code>), reloads <code>ath12k</code> after deep suspend, and overrides stock <code>rx_reorder_timeout=2,2,2,2</code>.</td>
+      <td>Vastly improves wireless operation during VR Link streaming, eliminating stutters.</td>
     </tr>
     <tr>
       <td align="center" nowrap><a href="modules/fixdacsleep/README.md"><img src="assets/modules/fixdacsleep.svg" width="56" height="56" alt="Fix DAC Sleep" /></a><br /><strong><a href="modules/fixdacsleep/README.md">Fix DAC Sleep</a></strong></td>
-      <td>Guards <code>dsp_service</code> Type-C unbind on battery sleep to avoid the USB-C DAC kernel crash and recovers passive USB-C splitters/DACs on wake.</td>
+      <td>Prevents your headset from panicking upon entering sleep while a USB-C DAC is connected by mitigating a nasty SteamOS USB-C DAC kernel crash.</td>
     </tr>
     <tr>
       <td align="center" nowrap><a href="modules/cheapdac/README.md"><img src="assets/modules/cheapdac.svg" width="56" height="56" alt="I Have a Cheap DAC" /></a><br /><strong><a href="modules/cheapdac/README.md">I Have a Cheap DAC</a></strong></td>
-      <td>Plays an inaudible <code>21 kHz</code> (<code>-48 dBFS</code>) ultrasonic PipeWire keep-alive tone so USB DACs do not auto-mute between sounds.</td>
+      <td>Prevents cheap USB-C DACs from auto-muting between sounds, particularly useful if your DAC chops off SteamOS bleeps and bloops.</td>
     </tr>
     <tr>
       <td align="center" nowrap><a href="modules/arcturus-tweaks/README.md"><img src="assets/modules/arcturus-tweaks.svg" width="56" height="56" alt="Arcturus Tweaks" /></a><br /><strong><a href="modules/arcturus-tweaks/README.md">Arcturus Tweaks</a></strong></td>
-      <td>Adds white balance controls (Auto, Tamed, and Manual Kelvin lock), a VR notification size slider, and a live Holiday Mode front LED preview directly inside the Arcturus Vision Camera app. <em>(Not affiliated with Arcturus Vision.)</em></td>
+      <td>Adds white balance controls (Auto, Tamed, and Manual Kelvin lock), a VR notification size slider, and a live Holiday Mode front LED preview directly inside the Camera Control app. <em>(Not affiliated with Arcturus Vision.)</em></td>
     </tr>
     <tr>
       <td align="center" nowrap><a href="modules/fresh-paint/README.md"><img src="assets/modules/fresh-paint.svg" width="56" height="56" alt="Fresh Paint" /></a><br /><strong><a href="modules/fresh-paint/README.md">Fresh Paint</a></strong></td>
-      <td>Restyles the legacy <strong>VR Settings</strong> to match SteamOS Settings, with authentic SteamOS sidebar icons, pill toggle switches, uniform cards, slider handle readouts, and Steam Back / Search / footer navigation bars.</td>
+      <td>Restyles the legacy <strong>VR Settings</strong> to match SteamOS Settings.</td>
     </tr>
   </tbody>
 </table>
