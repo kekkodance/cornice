@@ -75,6 +75,16 @@
       "restart": "arcturus",
       "scope": "user",
       "summary": "Consolidate module documentation into Cornice; Add Arcturus Tweaks module and improve update handling"
+    },
+    "fresh-paint": {
+      "name": "Fresh Paint",
+      "version": "0.1.0",
+      "tag": "fresh-paint-v0.1.0",
+      "artifact": "libcornice_fresh_paint.so",
+      "sha256": "0a5d9d9a671ef5fbaca4918655f61708296a3f7f8235ac7ea1b40e3043e9ac50",
+      "restart": "steamvr",
+      "scope": "user",
+      "summary": "Add Fresh Paint module to restyle SteamVR VR Settings like SteamOS"
     }
   }
 }
