@@ -5,13 +5,13 @@
   "components": {
     "core": {
       "name": "Cornice Core",
-      "version": "0.2.3",
-      "tag": "v0.2.3",
+      "version": "0.2.4",
+      "tag": "v0.2.4",
       "artifact": "cornice",
-      "sha256": "eae2ae20447e44ae3a8502fb4a2181c4481c9aaa061a85900b5153ae72d064a7",
+      "sha256": "d4c8b267a69fd77e2e4a6077765824735bcc1e017708d8f72de9a61d32a032c9",
       "restart": "ui",
       "scope": "core",
-      "summary": "Add Fresh Paint module to restyle SteamVR VR Settings like SteamOS"
+      "summary": "Add Laser First module to keep SteamVR laser pointer active in menus"
     },
     "rechargeables": {
       "name": "Rechargeables",
