@@ -5,13 +5,13 @@
   "components": {
     "core": {
       "name": "Cornice Core",
-      "version": "0.2.4",
-      "tag": "v0.2.4",
+      "version": "0.2.5",
+      "tag": "v0.2.5",
       "artifact": "cornice",
-      "sha256": "d4c8b267a69fd77e2e4a6077765824735bcc1e017708d8f72de9a61d32a032c9",
+      "sha256": "2d91be1ce596ff0460983c296ae5d261639b3bc51d1d51a5f05bb29206dd2ad9",
       "restart": "ui",
       "scope": "core",
-      "summary": "Add Laser First module to keep SteamVR laser pointer active in menus"
+      "summary": "Use capture options object for document listeners; Fix B button navigation from Cornice subpages"
     },
     "rechargeables": {
       "name": "Rechargeables",
