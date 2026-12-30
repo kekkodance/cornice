@@ -2665,9 +2665,10 @@
         if (!inScope) return;
         back(event);
       };
-      doc.addEventListener("click", headerBack, true);
-      doc.addEventListener("vgp_oncancel", outsideCancel, true);
-      doc.addEventListener("keydown", outsideCancel, true);
+      const capture = { capture: true };
+      doc.addEventListener("click", headerBack, capture);
+      doc.addEventListener("vgp_oncancel", outsideCancel, capture);
+      doc.addEventListener("keydown", outsideCancel, capture);
       node.addEventListener("vgp_oncancel", back);
       node.addEventListener("keydown", back);
       if (!node.contains(node.ownerDocument.activeElement)) {
@@ -2675,9 +2676,9 @@
         node.scrollIntoView({ block: "start" });
       }
       return () => {
-        doc.removeEventListener("click", headerBack, true);
-        doc.removeEventListener("vgp_oncancel", outsideCancel, true);
-        doc.removeEventListener("keydown", outsideCancel, true);
+        doc.removeEventListener("click", headerBack, capture);
+        doc.removeEventListener("vgp_oncancel", outsideCancel, capture);
+        doc.removeEventListener("keydown", outsideCancel, capture);
         node.removeEventListener("vgp_oncancel", back);
         node.removeEventListener("keydown", back);
       };
