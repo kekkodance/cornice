@@ -104,6 +104,81 @@ test("each mod has independent Advanced and switch actions, with focus restored 
   assert.equal(ui.dialogs.length, 0);
 });
 
+test("B button returns one page back from Advanced even when focus is on Settings root or sidebar, without hijacking overlays or hidden tabs", () => {
+  const ui = settings();
+  const doc = ui.node.ownerDocument;
+  const overlays = [];
+  let visible = true;
+  const sidebarItem = { id: "sidebar-cornice", contains: () => false, closest: () => null };
+  const settingsRoot = { contains: t => t === sidebarItem || t === ui.node || t === settingsRoot };
+  const contentCol = { parentElement: settingsRoot };
+  const appRoot = { contains: t => t === ui.node || t === settingsRoot || t === sidebarItem, closest: () => null };
+  const qamPanel = { contains: () => false, closest: () => null };
+  const searchInput = { contains: () => false, closest: sel => sel.includes("input") ? searchInput : null };
+
+  ui.node.isConnected = true;
+  ui.node.getClientRects = () => (visible ? [{ width: 800, height: 600 }] : []);
+  ui.node.closest = sel => (sel === ".DialogContentTransition" ? contentCol : null);
+  doc.querySelectorAll = () => overlays;
+
+  const openLaserFirstAdvanced = () => {
+    const mods = ui.sections()[1].children;
+    const lf = mods.find(r => r.key === "laser-first");
+    lf.children[0].children[0].onClick();
+    assert.equal(ui.sections()[0].label, "Laser First");
+  };
+  const fireDocCancel = (target) => {
+    const ev = new Event("vgp_oncancel", { cancelable: true });
+    Object.defineProperty(ev, "target", { value: target });
+    doc.dispatchEvent(ev);
+    return ev;
+  };
+
+  // 1. VR laser B / bottom (B) Back dispatches vgp_oncancel on app root (ancestor of node)
+  openLaserFirstAdvanced();
+  let ev = fireDocCancel(appRoot);
+  assert.equal(ev.defaultPrevented, true);
+  assert.equal(ui.sections()[1].label, "Mods");
+
+  // 2. Sidebar-focused B dispatches vgp_oncancel inside PagedSettingsDialog
+  openLaserFirstAdvanced();
+  ev = fireDocCancel(sidebarItem);
+  assert.equal(ev.defaultPrevented, true);
+  assert.equal(ui.sections()[1].label, "Mods");
+
+  // 3. Open dropdown ([role="option"]) or modal must NOT be hijacked
+  openLaserFirstAdvanced();
+  const dropdownOpt = { isConnected: true, getClientRects: () => [{ width: 200, height: 32 }], contains: () => false };
+  overlays.push(dropdownOpt);
+  ev = fireDocCancel(appRoot);
+  assert.equal(ev.defaultPrevented, false);
+  assert.equal(ui.sections()[0].label, "Laser First");
+  overlays.length = 0;
+
+  // 4. Hidden Cornice tab (switched to another Settings section) must NOT hijack B
+  visible = false;
+  ev = fireDocCancel(appRoot);
+  assert.equal(ev.defaultPrevented, false);
+  assert.equal(ui.sections()[0].label, "Laser First");
+  visible = true;
+
+  // 5. Focused search input or unrelated overlay (QAM / Main Menu) must NOT be hijacked
+  ev = fireDocCancel(searchInput);
+  assert.equal(ev.defaultPrevented, false);
+  ev = fireDocCancel(qamPanel);
+  assert.equal(ev.defaultPrevented, false);
+  assert.equal(ui.sections()[0].label, "Laser First");
+
+  // 6. Once overlays are gone and tab is visible, B returns cleanly to Cornice overview
+  ev = fireDocCancel(appRoot);
+  assert.equal(ev.defaultPrevented, true);
+  assert.equal(ui.sections()[1].label, "Mods");
+
+  // 7. On the overview page, pressing B is NOT intercepted by Cornice
+  ev = fireDocCancel(appRoot);
+  assert.equal(ev.defaultPrevented, false);
+});
+
 test("restart is explicit, confirmed and names the pending mods", () => {
   const ui = settings();
   const restart = ui.sections()[0].children[1];

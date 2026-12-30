@@ -2603,12 +2603,33 @@
           setPage(simulation ? "preview" : null);
         }
       };
+      const OVERLAY_SELECTOR =
+        'dialog[open],[role="dialog"],[role="menu"],[role="listbox"],[role="option"],[aria-modal="true"],.FullModalOverlay,.ModalOverlayBackground,.GenericConfirmDialog';
+      const isVisible = (el) => {
+        if (!el || el.isConnected === false) return false;
+        return typeof el.getClientRects !== "function" || el.getClientRects().length > 0;
+      };
+      const hasOpenOverlay = (docRef) => {
+        const winRef = docRef?.defaultView;
+        if ((typeof window !== "undefined" && window.__corniceModalOpen) || winRef?.__corniceModalOpen) {
+          return true;
+        }
+        if (typeof docRef?.querySelectorAll !== "function") return false;
+        const overlays = docRef.querySelectorAll(OVERLAY_SELECTOR);
+        for (let i = 0; i < overlays.length; i++) {
+          const ov = overlays[i];
+          if (ov && ov !== node && !ov.contains?.(node) && isVisible(ov)) {
+            return true;
+          }
+        }
+        return false;
+      };
       // The header dispatches a virtual Cancel to Steam's current focus tree,
       // which may be outside this page. Identify its Back control independently
       // of translated text, icon paths and generated CSS class names.
       const doc = node.ownerDocument;
       const headerBack = (event) => {
-        if (!node.isConnected || node.contains(event.target)) return;
+        if (!isVisible(node) || hasOpenOverlay(doc) || node.contains(event.target)) return;
         const header = event.target.closest?.(".FlexGrowUniversalSearch");
         if (!header) return;
         let control = event.target;
@@ -2620,7 +2641,33 @@
           back(event);
         }
       };
+      // In VR pointer mode, status-only subpages, or bottom (B) Back clicks,
+      // Steam's GamepadNavTree dispatches vgp_oncancel on the Settings container,
+      // sidebar, or nav-tree root outside `node`. Intercept those in capture phase
+      // before SteamOS's root router exits all the way to Home, while still letting
+      // child controls, dropdowns, modals, search inputs, and other tabs work first.
+      const outsideCancel = (event) => {
+        if (event.defaultPrevented || (event.type === "keydown" && event.key !== "Escape")) return;
+        if (!isVisible(node) || hasOpenOverlay(doc)) return;
+        const target = event.target;
+        if (target && (target === node || node.contains?.(target))) return;
+        if (target?.closest?.("input,textarea,[contenteditable]")) return;
+        const settingsRoot =
+          node.closest?.(".DialogContentTransition")?.parentElement ||
+          node.closest?.('[role="tabpanel"]')?.parentElement?.parentElement ||
+          null;
+        const inScope =
+          !target ||
+          target === doc ||
+          target === doc.defaultView ||
+          !!target.contains?.(node) ||
+          !!(settingsRoot && settingsRoot.contains?.(target));
+        if (!inScope) return;
+        back(event);
+      };
       doc.addEventListener("click", headerBack, true);
+      doc.addEventListener("vgp_oncancel", outsideCancel, true);
+      doc.addEventListener("keydown", outsideCancel, true);
       node.addEventListener("vgp_oncancel", back);
       node.addEventListener("keydown", back);
       if (!node.contains(node.ownerDocument.activeElement)) {
@@ -2629,6 +2676,8 @@
       }
       return () => {
         doc.removeEventListener("click", headerBack, true);
+        doc.removeEventListener("vgp_oncancel", outsideCancel, true);
+        doc.removeEventListener("keydown", outsideCancel, true);
         node.removeEventListener("vgp_oncancel", back);
         node.removeEventListener("keydown", back);
       };
